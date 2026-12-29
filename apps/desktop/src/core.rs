@@ -1,23 +1,267 @@
 //! The only place where the desktop program touches the shared core.
 //!
-//! `rove-app` is not connected yet. To connect it, `Core` must hold its session and provide:
-//! - the version, if the core reports its own; until then it is the version of this program,
-//! - the number of music sources and whether the library is empty, so that `LibraryScreen` can replace the empty state,
-//! - the stored theme and accent, and a command to store them (`Appearance.choose-theme`, `Tokens.accent-index`),
-//! - its event listener, forwarded to the interface thread with `slint::invoke_from_event_loop`.
+//! Apart from [`Core::open`] and [`Core::close`], nothing here blocks: calls return futures that the interface thread
+//! awaits with `slint::spawn_local`.
+
+use std::fs::{File, TryLockError};
+use std::future::Future;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use rove_app::{
+    Event, EventListener, PageAnswer, Platform, Rove, SecretState, SystemClock, ViewId, ViewInfo,
+    ViewKind,
+};
+use rove_platform::Paths;
+use rove_types::config::{AppearanceConfig, ConfigError};
+use rove_types::{RoveError, StorageErrorKind};
+
+use crate::platform::{DesktopPaths, open_secret_store, start_logging};
+
+/// How long to wait for a start that is still going on when the user closes the window.
+const LATE_START: Duration = Duration::from_secs(2);
+
+/// Why the app cannot start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartError {
+    /// Another Rove uses the same data.
+    AlreadyOpen,
+    /// The library or the settings were written by a newer Rove.
+    Newer,
+    Damaged,
+    DiskFull,
+    /// A folder or file cannot be created, read or written.
+    NoAccess,
+    Other,
+}
+
+impl From<&RoveError> for StartError {
+    fn from(error: &RoveError) -> Self {
+        match error {
+            RoveError::Storage { kind, .. } => match kind {
+                StorageErrorKind::NewerSchema => Self::Newer,
+                StorageErrorKind::Corrupt => Self::Damaged,
+                StorageErrorKind::Full => Self::DiskFull,
+                StorageErrorKind::Io => Self::NoAccess,
+                _ => Self::Other,
+            },
+            RoveError::Config(ConfigError::Newer { .. }) => Self::Newer,
+            RoveError::Config(_) => Self::Damaged,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// What the user has, for the screens that show no list of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Overview {
+    pub sources: usize,
+    pub tracks: u32,
+}
 
 pub struct Core {
-    version: &'static str,
+    rove: Arc<Rove>,
+    saving: Arc<Saving>,
+    /// Keeps a second Rove away from the same data until this one has closed.
+    lock: File,
+}
+
+/// The appearance that is not stored yet. Only the newest one matters.
+#[derive(Default)]
+struct Saving {
+    wanted: Mutex<Option<AppearanceConfig>>,
+    /// Held while storing, so that an older choice cannot be written after a newer one.
+    order: Mutex<()>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Core {
-    pub fn start() -> Self {
-        Self {
-            version: env!("CARGO_PKG_VERSION"),
+    /// Opens the library. It can block for as long as the system's keystore does.
+    fn open() -> Result<Self, StartError> {
+        let paths = DesktopPaths::open().map_err(|error| {
+            eprintln!("Rove cannot create its folders: {error}");
+            StartError::NoAccess
+        })?;
+        if let Err(error) = start_logging(paths.logs()) {
+            eprintln!("Rove cannot write a log file: {error}");
+        }
+        let secrets = open_secret_store();
+        let core = Self::open_with(Platform {
+            paths: Arc::new(paths),
+            secrets: secrets.store,
+            secret_fallback: secrets.fallback_reason,
+            clock: Arc::new(SystemClock::default()),
+        })?;
+        // Only the kind, because the store's own message may name an account.
+        if let Some(kind) = core.secret_state().fallback {
+            tracing::warn!(%kind, "logins last only until Rove closes");
+        }
+        Ok(core)
+    }
+
+    pub fn open_with(platform: Platform) -> Result<Self, StartError> {
+        let file = File::create(platform.paths.data().join("rove.lock")).map_err(|error| {
+            tracing::error!(%error, "the data folder cannot be written");
+            StartError::NoAccess
+        })?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Err(StartError::AlreadyOpen),
+            // Some network file systems have no locks. That must not keep the user out.
+            Err(TryLockError::Error(error)) => tracing::warn!(%error, "no lock on the data folder"),
+        }
+        let rove = Rove::open(platform).map_err(|error| {
+            tracing::error!(%error, "the library cannot be opened");
+            StartError::from(&error)
+        })?;
+        Ok(Self {
+            rove,
+            saving: Arc::default(),
+            lock: file,
+        })
+    }
+
+    pub fn version() -> &'static str {
+        Rove::version().version
+    }
+
+    pub fn appearance(&self) -> AppearanceConfig {
+        self.rove.config().appearance
+    }
+
+    /// Stores the choice in the background. A newer choice replaces one that is still waiting.
+    pub fn save_appearance(
+        &self,
+        appearance: AppearanceConfig,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        *lock(&self.saving.wanted) = Some(appearance);
+        let saving = Arc::clone(&self.saving);
+        self.rove.run_blocking(move |rove| saving.store(rove))
+    }
+
+    pub fn secret_state(&self) -> SecretState {
+        self.rove.secret_state()
+    }
+
+    /// Set it before reading what is shown, so that no change is missed. It is called on a thread of the core.
+    pub fn listen(&self, listener: impl Fn(Event) + Send + Sync + 'static) {
+        struct Listener<F>(F);
+        impl<F: Fn(Event) + Send + Sync> EventListener for Listener<F> {
+            fn on_event(&self, event: Event) {
+                (self.0)(event);
+            }
+        }
+        self.rove
+            .set_event_listener(Some(Arc::new(Listener(listener))));
+    }
+
+    pub fn overview(&self) -> impl Future<Output = Result<Overview, RoveError>> + 'static {
+        self.rove.run_blocking(|rove| {
+            let tracks = rove.open_view(ViewKind::Tracks(rove_app::TrackOrder::Title))?;
+            rove.close_view(tracks.id);
+            Ok(Overview {
+                sources: rove.sources()?.len(),
+                tracks: tracks.total,
+            })
+        })
+    }
+
+    pub fn open_view(
+        &self,
+        kind: ViewKind,
+    ) -> impl Future<Output = Result<ViewInfo, RoveError>> + 'static {
+        self.rove.run_blocking(move |rove| rove.open_view(kind))
+    }
+
+    pub fn page(
+        &self,
+        view: ViewId,
+        version: u64,
+        offset: u32,
+        limit: u32,
+    ) -> impl Future<Output = Result<PageAnswer, RoveError>> + 'static {
+        self.rove
+            .run_blocking(move |rove| rove.page(view, version, offset, limit))
+    }
+
+    pub fn close_view(&self, view: ViewId) {
+        self.rove.close_view(view);
+    }
+
+    /// Stores what is still waiting and closes the library.
+    pub fn close(&self) {
+        if let Err(error) = self.saving.store(&self.rove) {
+            tracing::error!(%error, "the last change of the appearance is lost");
+        }
+        if let Err(error) = self.rove.close() {
+            tracing::error!(%error, "the library did not close cleanly");
+        }
+        // Not left to the drop of `self`, which can come late. If it fails, the end of the process lets go.
+        let _ = self.lock.unlock();
+    }
+
+    #[cfg(test)]
+    pub fn rove(&self) -> &Arc<Rove> {
+        &self.rove
+    }
+}
+
+impl Saving {
+    fn store(&self, rove: &Rove) -> Result<(), RoveError> {
+        let _order = lock(&self.order);
+        let Some(appearance) = lock(&self.wanted).take() else {
+            return Ok(());
+        };
+        let mut config = rove.config();
+        if config.appearance == appearance {
+            return Ok(());
+        }
+        config.appearance = appearance;
+        rove.set_config(config)
+    }
+}
+
+/// The library being opened on a thread of its own.
+pub struct Startup(Receiver<Result<Core, StartError>>);
+
+impl Startup {
+    pub fn begin() -> Self {
+        Self::with(Core::open)
+    }
+
+    pub fn with(open: impl FnOnce() -> Result<Core, StartError> + Send + 'static) -> Self {
+        let (done, opened) = mpsc::channel();
+        // If there is no thread or it panics, the sender is dropped, which `wait` reports.
+        let _ = thread::Builder::new()
+            .name("rove-start".to_owned())
+            .spawn(move || {
+                if let Err(unwanted) = done.send(open())
+                    && let Ok(core) = unwanted.0
+                {
+                    core.close();
+                }
+            });
+        Self(opened)
+    }
+
+    /// `None` when it takes longer.
+    pub fn wait(&self, limit: Duration) -> Option<Result<Core, StartError>> {
+        match self.0.recv_timeout(limit) {
+            Ok(result) => Some(result),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => Some(Err(StartError::Other)),
         }
     }
 
-    pub fn version(&self) -> &str {
-        self.version
+    /// For a window that was closed before the library was open.
+    pub fn abandon(self) {
+        if let Some(Ok(core)) = self.wait(LATE_START) {
+            core.close();
+        }
     }
 }

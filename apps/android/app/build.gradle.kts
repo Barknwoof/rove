@@ -3,15 +3,6 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-// The Rust core for Android. The build of `rove-ffi` writes here, and nothing in it is committed:
-//   kotlin/                     the UniFFI Kotlin bindings
-//   jniLibs/<abi>/librove_ffi.so
-// Another place can be given with -Prove.ffi.dir=<path>. Without the directory the app builds as an empty shell.
-val roveFfi: File = rootProject.file(
-    providers.gradleProperty("rove.ffi.dir").getOrElse("../../target/uniffi/android"),
-)
-val hasRoveFfi = roveFfi.resolve("kotlin").isDirectory
-
 // One version for every client: the Cargo workspace.
 val roveVersion: String = providers
     .fileContents(rootProject.layout.projectDirectory.file("../../Cargo.toml"))
@@ -33,6 +24,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = roveVersion
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -45,11 +37,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    sourceSets.named("main") {
-        kotlin.directories.add(roveFfi.resolve("kotlin").path)
-        jniLibs.directories.add(roveFfi.resolve("jniLibs").path)
-    }
-
     lint {
         warningsAsErrors = true
         // New library versions must not break an unchanged build.
@@ -58,14 +45,15 @@ android {
 }
 
 dependencies {
+    implementation(project(":platform"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
     implementation(libs.activity.compose)
 
-    if (hasRoveFfi) {
-        implementation(variantOf(libs.jna) { artifactType("aar") })
-        implementation(libs.coroutines.android)
-    }
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
 }

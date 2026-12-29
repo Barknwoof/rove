@@ -1,15 +1,88 @@
-import { SectionInfo } from "../sections.slint";
+import { Tokens } from "../tokens.slint";
+import { Catalogue } from "../catalogue.slint";
+import { Section, SectionInfo } from "../sections.slint";
 import { EmptyState } from "../components/empty-state.slint";
 import { Page } from "../components/page.slint";
+import { RowList } from "../components/row-list.slint";
+import { ScrollThumb } from "../components/scroll-thumb.slint";
+import { CaptionText, DisplayText } from "../components/text.slint";
 
-// Every section that shows music, while the library is empty.
-export component LibraryScreen inherits Page {
+// A section that shows music but has nothing to show, and says why.
+component EmptyScreen inherits Page {
     in property <SectionInfo> info;
+    private property <bool> not-built: Catalogue.has-music && !Catalogue.has-list(root.info.section);
+
     title: root.info.title;
 
-    EmptyState {
+    if Catalogue.known || Catalogue.failed: EmptyState {
         icon: root.info.icon;
-        title: root.info.empty-title;
-        body: root.info.empty-body + " " + @tr("This early version cannot connect to a server or read local files yet.");
+        title: Catalogue.failed ? @tr("This list could not be read")
+            : root.not-built ? @tr("Not ready yet")
+            : root.info.empty-title;
+        body: Catalogue.failed ? @tr("Your music is still there. Go to another section and come back to try again.")
+            : root.not-built ? @tr("This early version shows your music under Albums, Artists and Songs.")
+            : Catalogue.has-sources ? root.info.empty-body + " " + @tr("Your music sources have not brought any yet.")
+            : root.info.empty-body + " " + @tr("This early version cannot connect to a server or read local files yet.");
+    }
+}
+
+component ListScreen {
+    in property <SectionInfo> info;
+    private property <int> count: Catalogue.rows.length;
+
+    accessible-role: main;
+    accessible-label: root.info.title;
+
+    VerticalLayout {
+        VerticalLayout {
+            padding: Tokens.spacing-page;
+            padding-bottom: Tokens.spacing-xl;
+            spacing: Tokens.spacing-sm;
+            DisplayText { text: root.info.title; }
+            CaptionText {
+                color: Catalogue.failed ? Tokens.text-error : Tokens.text-secondary;
+                text: Catalogue.failed ? @tr("Some of this list could not be read. Scroll to try again.")
+                    : root.info.section == Section.songs ? @tr("{n} song" | "{n} songs" % root.count)
+                    : root.info.section == Section.albums ? @tr("{n} album" | "{n} albums" % root.count)
+                    : @tr("{n} artist" | "{n} artists" % root.count);
+            }
+        }
+        Rectangle {
+            list := RowList {
+                label: root.info.title;
+                rows: Catalogue.rows;
+                has-second-line: root.info.section != Section.artists;
+                has-album: root.info.section == Section.songs;
+            }
+            ScrollThumb {
+                x: parent.width - self.width;
+                value <=> list.content-y;
+                content-height: list.content-height;
+                page-height: list.visible-height;
+            }
+        }
+    }
+}
+
+// Every section that shows music.
+export component LibraryScreen {
+    in property <SectionInfo> info;
+    // Until its list is open, a section shows its title alone, never the rows of another section.
+    private property <bool> open: !Catalogue.has-list(root.info.section) || Catalogue.listed == root.info.section;
+
+    if root.open && Catalogue.has-list(root.info.section) && Catalogue.rows.length > 0: ListScreen {
+        info: root.info;
+        width: 100%;
+        height: 100%;
+    }
+    if root.open && !(Catalogue.has-list(root.info.section) && Catalogue.rows.length > 0): EmptyScreen {
+        info: root.info;
+        width: 100%;
+        height: 100%;
+    }
+    if !root.open: Page {
+        title: root.info.title;
+        width: 100%;
+        height: 100%;
     }
 }

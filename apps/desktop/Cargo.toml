@@ -10,7 +10,9 @@ workspace = true
 
 [dependencies]
 keyring.workspace = true
+rove-app.workspace = true
 rove-platform.workspace = true
+rove-types.workspace = true
 # Slint without its Qt backend, which would link Qt when the build machine has it, and without the system tray.
 slint = { version = "1.19.1", default-features = false, features = [
     "accessibility",
@@ -20,12 +22,22 @@ slint = { version = "1.19.1", default-features = false, features = [
     "renderer-software",
     "std",
 ] }
+tracing.workspace = true
+# The log file. Without `tracing-log`, so records of the `log` crate never reach it.
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std"] }
+
+[features]
+# Prints how long each frame took, for spike S2 (docs/spikes/S2-slint.md). Never in a release.
+frame-times = []
 
 [build-dependencies]
 slint-build = "1.19.1"
 
 [dev-dependencies]
 i-slint-backend-testing = "=1.19.1"
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt"] }
 
 # Used only to recognise the errors that keyring passes through. Both are already in keyring's own tree, and the major
 # version must match the one keyring uses.

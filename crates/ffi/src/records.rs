@@ -31,6 +31,7 @@ pub struct PlaybackConfig {
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct AppearanceConfig {
     pub theme: Theme,
+    pub accent: Accent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -38,6 +39,18 @@ pub enum Theme {
     System,
     Light,
     Dark,
+}
+
+/// The accent colours of `design/tokens.json`, in the same order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Accent {
+    Ember,
+    Amber,
+    Moss,
+    Tide,
+    Iris,
+    Rose,
+    Ink,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -56,7 +69,7 @@ impl From<config::AppConfig> for AppConfig {
                     volume_percent,
                     restore_queue,
                 },
-            appearance: config::AppearanceConfig { theme },
+            appearance: config::AppearanceConfig { theme, accent },
             history: config::HistoryConfig { record_plays },
         } = from;
         Self {
@@ -70,6 +83,15 @@ impl From<config::AppConfig> for AppConfig {
                     config::Theme::System => Theme::System,
                     config::Theme::Light => Theme::Light,
                     config::Theme::Dark => Theme::Dark,
+                },
+                accent: match accent {
+                    config::Accent::Ember => Accent::Ember,
+                    config::Accent::Amber => Accent::Amber,
+                    config::Accent::Moss => Accent::Moss,
+                    config::Accent::Tide => Accent::Tide,
+                    config::Accent::Iris => Accent::Iris,
+                    config::Accent::Rose => Accent::Rose,
+                    config::Accent::Ink => Accent::Ink,
                 },
             },
             history: HistoryConfig { record_plays },
@@ -90,6 +112,15 @@ impl From<AppConfig> for config::AppConfig {
                     Theme::System => config::Theme::System,
                     Theme::Light => config::Theme::Light,
                     Theme::Dark => config::Theme::Dark,
+                },
+                accent: match from.appearance.accent {
+                    Accent::Ember => config::Accent::Ember,
+                    Accent::Amber => config::Accent::Amber,
+                    Accent::Moss => config::Accent::Moss,
+                    Accent::Tide => config::Accent::Tide,
+                    Accent::Iris => config::Accent::Iris,
+                    Accent::Rose => config::Accent::Rose,
+                    Accent::Ink => config::Accent::Ink,
                 },
             },
             history: config::HistoryConfig {

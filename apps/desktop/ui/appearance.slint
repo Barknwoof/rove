@@ -5,8 +5,18 @@ export enum ThemeChoice { system, light, dark }
 // The theme the user chose. `Tokens.dark` follows the palette, so the standard widgets change as well.
 export global Appearance {
     out property <ThemeChoice> theme: ThemeChoice.system;
+    in property <bool> save-failed;
+
+    // The user chose a theme or an accent. The program stores both.
+    callback chosen();
 
     public function choose-theme(choice: ThemeChoice) {
+        root.restore(choice);
+        root.chosen();
+    }
+
+    // Applies the stored theme.
+    public function restore(choice: ThemeChoice) {
         root.theme = choice;
         Palette.color-scheme = choice == ThemeChoice.light ? ColorScheme.light
             : choice == ThemeChoice.dark ? ColorScheme.dark

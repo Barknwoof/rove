@@ -1,4 +1,5 @@
 import { Accent, Tokens } from "../tokens.slint";
+import { App, LoginStorage } from "../app.slint";
 import { Appearance, ThemeChoice } from "../appearance.slint";
 import { ChoiceGroup } from "../components/choice-group.slint";
 import { Page } from "../components/page.slint";
@@ -7,9 +8,20 @@ import { BodyText, HeadingText } from "../components/text.slint";
 export component SettingsScreen inherits Page {
     private property <[ThemeChoice]> themes: [ThemeChoice.system, ThemeChoice.light, ThemeChoice.dark];
 
+    private property <string> login-reason: App.login-storage == LoginStorage.session-denied
+            ? @tr("Your system's password store refused access. It may be locked. Unlock it and start Rove again.")
+        : App.login-storage == LoginStorage.session-damaged
+            ? @tr("Your system's password store is damaged.")
+        : App.login-storage == LoginStorage.session-failed
+            ? @tr("Your system's password store did not work.")
+        : @tr("Rove found no password store on this system, and it never writes a login to a plain file.");
+
     title: @tr("Settings");
 
-    BodyText { text: @tr("These choices are not saved yet and last until you close Rove."); }
+    if Appearance.save-failed: BodyText {
+        color: Tokens.text-error;
+        text: @tr("Your last choice could not be saved. It lasts until you close Rove.");
+    }
 
     VerticalLayout {
         spacing: Tokens.spacing-md;
@@ -39,8 +51,23 @@ export component SettingsScreen inherits Page {
                 { label: @tr("Ink"), has-swatch: true, swatch: Tokens.accent-of(Accent.ink) },
             ];
             current: Tokens.accent-index;
-            chosen(index) => { Tokens.accent-index = index; }
+            chosen(index) => {
+                Tokens.accent-index = index;
+                Appearance.chosen();
+            }
             item-focused(top, height) => { root.reveal(top, height); }
+        }
+    }
+
+    if App.login-storage != LoginStorage.kept: VerticalLayout {
+        spacing: Tokens.spacing-md;
+        HeadingText { text: @tr("Logins"); }
+        HorizontalLayout {
+            alignment: start;
+            BodyText {
+                max-width: Tokens.size-reading;
+                text: @tr("Rove will forget your logins when it closes, and you will have to sign in again next time.") + " " + root.login-reason;
+            }
         }
     }
 }

@@ -1,0 +1,171 @@
+//! What the sections that show music contain.
+
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+
+use rove_app::{AlbumOrder, TrackOrder, ViewKind};
+use slint::{ComponentHandle as _, Model as _, ModelRc};
+
+use super::Spawn;
+use super::rows::PagedRows;
+use crate::core::Core;
+use crate::ui::{Catalogue, MainWindow, Section, Sections};
+
+pub struct Library {
+    window: slint::Weak<MainWindow>,
+    core: Rc<Core>,
+    spawn: Spawn,
+    /// The list of the current section. There is one at a time.
+    list: RefCell<Option<Rc<PagedRows>>>,
+    /// Counts the lists that were asked for, so that a late answer for an earlier one is dropped.
+    turn: Cell<u64>,
+    refresh: Cell<Refresh>,
+    me: Weak<Self>,
+}
+
+/// A scan sends ten changes a second. They must not pile up behind a slow disk.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refresh {
+    Idle,
+    Running,
+    RunAgain,
+}
+
+/// `None` for a section that has no list of its own yet.
+fn kind(section: Section) -> Option<ViewKind> {
+    match section {
+        Section::Songs => Some(ViewKind::Tracks(TrackOrder::Title)),
+        Section::Albums => Some(ViewKind::Albums(AlbumOrder::Artist)),
+        Section::Artists => Some(ViewKind::Artists),
+        _ => None,
+    }
+}
+
+impl Library {
+    pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Rc<Self> {
+        let library = Rc::new_cyclic(|me| Self {
+            window: window.as_weak(),
+            core: Rc::clone(core),
+            spawn,
+            list: RefCell::default(),
+            turn: Cell::new(0),
+            refresh: Cell::new(Refresh::Idle),
+            me: me.clone(),
+        });
+        let catalogue = window.global::<Catalogue>();
+        let weak = Rc::downgrade(&library);
+        catalogue.on_show(move |section| {
+            if let Some(library) = weak.upgrade() {
+                library.show(section);
+            }
+        });
+        let weak = Rc::downgrade(&library);
+        catalogue.on_changed(move || {
+            if let Some(library) = weak.upgrade() {
+                library.changed();
+            }
+        });
+        library
+    }
+
+    fn changed(&self) {
+        self.refresh();
+        let list = self.list.borrow().clone();
+        match list {
+            Some(list) if list.row_count() > 0 => list.outdated(),
+            _ => {
+                if let Some(window) = self.window.upgrade() {
+                    self.show(window.global::<Sections>().get_current());
+                }
+            }
+        }
+    }
+
+    /// Opens the list of a section, if it has one.
+    fn show(&self, section: Section) {
+        let turn = self.turn.get() + 1;
+        self.turn.set(turn);
+        let Some(kind) = kind(section) else {
+            self.set_list(None);
+            return;
+        };
+        let opened = self.core.open_view(kind);
+        let me = self.me.clone();
+        (self.spawn)(Box::pin(async move {
+            let opened = opened.await;
+            let Some(me) = me.upgrade() else {
+                return;
+            };
+            if me.turn.get() != turn {
+                if let Ok(view) = opened {
+                    me.core.close_view(view.id);
+                }
+                return;
+            }
+            me.report(opened.is_err());
+            match opened {
+                Ok(view) => {
+                    let report = me.me.clone();
+                    let rows = PagedRows::new(Rc::clone(&me.core), me.spawn, view, move |failed| {
+                        if let Some(library) = report.upgrade() {
+                            library.report(failed);
+                        }
+                    });
+                    me.set_list(Some(rows));
+                }
+                Err(error) => {
+                    tracing::error!(%error, "a list could not be opened");
+                    me.set_list(None);
+                }
+            }
+            if let Some(window) = me.window.upgrade() {
+                window.global::<Catalogue>().set_listed(section);
+            }
+        }));
+    }
+
+    fn set_list(&self, list: Option<Rc<PagedRows>>) {
+        if let Some(window) = self.window.upgrade() {
+            let rows = list.clone().map_or_else(ModelRc::default, ModelRc::from);
+            window.global::<Catalogue>().set_rows(rows);
+        }
+        self.list.replace(list);
+    }
+
+    fn report(&self, failed: bool) {
+        if let Some(window) = self.window.upgrade() {
+            window.global::<Catalogue>().set_failed(failed);
+        }
+    }
+
+    /// Reads what the user has. The empty states depend on it.
+    pub fn refresh(&self) {
+        if self.refresh.get() != Refresh::Idle {
+            self.refresh.set(Refresh::RunAgain);
+            return;
+        }
+        self.refresh.set(Refresh::Running);
+        let overview = self.core.overview();
+        let me = self.me.clone();
+        (self.spawn)(Box::pin(async move {
+            let overview = overview.await;
+            let Some(me) = me.upgrade() else {
+                return;
+            };
+            if let Some(window) = me.window.upgrade() {
+                let catalogue = window.global::<Catalogue>();
+                match overview {
+                    Ok(overview) => {
+                        catalogue.set_has_sources(overview.sources > 0);
+                        catalogue.set_has_music(overview.tracks > 0);
+                        catalogue.set_known(true);
+                    }
+                    Err(error) => tracing::error!(%error, "the library could not be counted"),
+                }
+            }
+            if me.refresh.replace(Refresh::Idle) == Refresh::RunAgain {
+                me.refresh();
+            }
+        }));
+    }
+}

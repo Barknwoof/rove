@@ -1,0 +1,41 @@
+import { App, Problem } from "../app.slint";
+import { Tokens } from "../tokens.slint";
+import { ActionButton } from "../components/action-button.slint";
+import { Page } from "../components/page.slint";
+import { BodyText } from "../components/text.slint";
+
+// Takes the whole window when the library cannot be opened.
+export component ProblemScreen inherits Page {
+    private property <string> reason: App.problem == Problem.already-open
+            ? @tr("Rove is already open. Use the window that is open, or close it first.")
+        : App.problem == Problem.newer
+            ? @tr("Your library was last used with a newer version of Rove, and this version cannot read it. Install the latest version. Nothing was changed.")
+        : App.problem == Problem.damaged
+            ? @tr("The library file is damaged or is not a Rove library. Rove has left it as it is. If you have a backup, restore it and start Rove again.")
+        : App.problem == Problem.disk-full
+            ? @tr("The disk is full. Make some room and start Rove again.")
+        : App.problem == Problem.no-access
+            ? @tr("Rove cannot read or write its files. Check that you may write to your own data folder and that the disk is connected.")
+        : @tr("Something went wrong. Start Rove again. If it happens again, the log file says more.");
+
+    title: @tr("Rove cannot start");
+
+    HorizontalLayout {
+        alignment: start;
+        BodyText {
+            max-width: Tokens.size-reading;
+            text: root.reason;
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        quit := ActionButton {
+            label: @tr("Close Rove");
+            // A screen reader starts at what has the focus, so the reason belongs here as well.
+            accessible-description: root.reason;
+            activated => { App.quit(); }
+        }
+    }
+
+    init => { quit.focus(); }
+}

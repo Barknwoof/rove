@@ -11,14 +11,35 @@ component StyledText inherits Text {
     horizontal-alignment: start;
 }
 
+// The same for text inside a control, whose own label already says it. It contains its `Text` instead of inheriting it:
+// Slint 1.19.1 shows a component that inherits `Text` to screen readers even when its role is `none`.
+component SilentText inherits HorizontalLayout {
+    in property <TypeStyle> type;
+    in property <string> text;
+    in property <color> color: Tokens.text-primary;
+    in property <TextHorizontalAlignment> horizontal-alignment: start;
+
+    Text {
+        accessible-role: none;
+        text: root.text;
+        color: root.color;
+        font-size: root.type.size;
+        font-weight: root.type.weight;
+        letter-spacing: root.type.tracking;
+        line-height-factor: root.type.line-height / (self.font-metrics.ascent - self.font-metrics.descent);
+        horizontal-alignment: root.horizontal-alignment;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
 export component DisplayText inherits StyledText { type: Tokens.type-display; overflow: elide; }
 export component TitleText inherits StyledText { type: Tokens.type-title; wrap: word-wrap; }
 export component HeadingText inherits StyledText { type: Tokens.type-heading; wrap: word-wrap; }
 export component BodyText inherits StyledText { type: Tokens.type-body; color: Tokens.text-secondary; wrap: word-wrap; }
 export component CaptionText inherits StyledText { type: Tokens.type-caption; color: Tokens.text-secondary; }
-export component LabelText inherits StyledText {
+export component DetailText inherits SilentText { type: Tokens.type-caption; color: Tokens.text-secondary; }
+export component LabelText inherits SilentText {
     in property <bool> strong;
     type: root.strong ? Tokens.type-label-strong : Tokens.type-label;
-    vertical-alignment: center;
-    overflow: elide;
 }

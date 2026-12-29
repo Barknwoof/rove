@@ -47,6 +47,7 @@ pub struct PlaybackConfig {
 #[serde(default)]
 pub struct AppearanceConfig {
     pub theme: Theme,
+    pub accent: Accent,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +57,20 @@ pub enum Theme {
     System,
     Light,
     Dark,
+}
+
+/// The accent colours of `design/tokens.json`, in the same order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Accent {
+    #[default]
+    Ember,
+    Amber,
+    Moss,
+    Tide,
+    Iris,
+    Rose,
+    Ink,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,6 +177,19 @@ mod tests {
         assert_eq!(config.playback.volume_percent, 30);
         assert!(config.playback.restore_queue);
         assert_eq!(config.appearance.theme, Theme::System);
+    }
+
+    #[test]
+    fn settings_from_before_the_accent_still_load() {
+        let old = r#"{"version":1,"appearance":{"theme":"dark"}}"#;
+        let mut config = AppConfig::from_json(old).unwrap();
+        assert_eq!(config.appearance.theme, Theme::Dark);
+        assert_eq!(config.appearance.accent, Accent::Ember);
+
+        config.appearance.accent = Accent::Tide;
+        let json = config.to_json().unwrap();
+        assert!(json.contains(r#""accent":"tide""#), "{json}");
+        assert_eq!(AppConfig::from_json(&json).unwrap(), config);
     }
 
     #[test]

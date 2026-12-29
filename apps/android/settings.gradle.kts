@@ -22,5 +22,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "rove"
 
-// `:playback` (media3 service, AudioTrack, Keystore) is added when it has content.
-include(":app")
+// `:playback` (media3 service, AudioTrack) is added when it has content.
+include(":app", ":platform")

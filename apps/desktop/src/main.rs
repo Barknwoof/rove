@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod core;
+#[cfg(feature = "frame-times")]
+mod frame_times;
 mod platform;
 mod screens;
 
@@ -17,8 +19,14 @@ mod ui {
 use slint::ComponentHandle as _;
 
 fn main() -> Result<(), slint::PlatformError> {
-    let core = core::Core::start();
+    // Before the window, because both take time and neither needs the other.
+    let startup = core::Startup::begin();
     let window = ui::MainWindow::new()?;
-    screens::connect(&window, &core);
-    window.run()
+    #[cfg(feature = "frame-times")]
+    frame_times::record(&window);
+    let screens = screens::connect(&window, startup, screens::on_the_event_loop);
+    let result = window.run();
+    // Also after an error, so that nothing the user did is lost.
+    screens.close();
+    result
 }

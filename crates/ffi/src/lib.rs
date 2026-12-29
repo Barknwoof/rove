@@ -15,7 +15,7 @@ pub use crate::core::{AppPaths, RoveCore, core_version};
 pub use error::{CoreError, SecretProblem, SourceProblem, StorageProblem};
 pub use events::{CoreEvent, CoreEventListener, OperationOutcome};
 pub use records::{
-    AppConfig, AppearanceConfig, CoreVersion, CredentialCleanup, HistoryConfig, NewSource,
+    Accent, AppConfig, AppearanceConfig, CoreVersion, CredentialCleanup, HistoryConfig, NewSource,
     PlaybackConfig, SecretPersistence, SecretState, ServerCapability, SourceCheck, SourceInfo,
     Theme,
 };

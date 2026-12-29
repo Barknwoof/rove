@@ -29,6 +29,7 @@ export component Sidebar inherits Rectangle {
             alignment: start;
             accessible-role: list;
             accessible-label: @tr("Sections");
+            accessible-item-count: Sections.all.length;
 
             for info[index] in Sections.all: entry := VerticalLayout {
                 if Sections.group(info.section) != "": VerticalLayout {

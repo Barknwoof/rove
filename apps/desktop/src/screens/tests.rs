@@ -1,19 +1,135 @@
 //! Drives the real window through its accessibility tree and with key events, without a display.
 
+mod library;
+mod start;
+
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, init_no_event_loop};
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle as _, Model as _, SharedString};
 
-use super::connect;
-use crate::core::Core;
-use crate::ui::{Appearance, MainWindow, Section, Sections, ThemeChoice, Tokens};
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
-fn open() -> MainWindow {
-    init_no_event_loop();
+use rove_app::{Platform, SystemClock};
+use rove_platform::{Paths, SecretStoreError, SessionOnlySecrets};
+use rove_types::config::Accent;
+
+use super::appearance::ACCENTS;
+use super::{Screens, State, Task, connect};
+use crate::core::{Core, StartError, Startup};
+use crate::ui::{App, Appearance, MainWindow, Section, Sections, Stage, ThemeChoice, Tokens};
+
+struct Folder(PathBuf);
+
+impl Paths for Folder {
+    fn data(&self) -> &Path {
+        &self.0
+    }
+    fn cache(&self) -> &Path {
+        &self.0
+    }
+    fn downloads(&self) -> &Path {
+        &self.0
+    }
+    fn logs(&self) -> &Path {
+        &self.0
+    }
+}
+
+/// A thread can have the test backend once only.
+fn init_backend() {
+    thread_local!(static READY: Cell<bool> = const { Cell::new(false) });
+    if !READY.replace(true) {
+        init_no_event_loop();
+    }
+}
+
+thread_local! {
+    static TASKS: RefCell<Vec<Task>> = RefCell::default();
+}
+
+fn open_core(folder: &Path, reason: Option<SecretStoreError>) -> Result<Core, StartError> {
+    Core::open_with(Platform {
+        paths: Arc::new(Folder(folder.to_owned())),
+        secrets: Arc::new(SessionOnlySecrets::new()),
+        secret_fallback: reason,
+        clock: Arc::new(SystemClock::default()),
+    })
+}
+
+/// The program on the library in a folder. Its tasks run in [`settle`].
+struct Running {
+    window: MainWindow,
+    screens: Rc<Screens>,
+    folder: Rc<tempfile::TempDir>,
+}
+
+impl std::ops::Deref for Running {
+    type Target = MainWindow;
+    fn deref(&self) -> &MainWindow {
+        &self.window
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.screens.close();
+    }
+}
+
+impl Running {
+    fn core(&self) -> Rc<Core> {
+        match &*self.screens.state.borrow() {
+            State::Ready { core, .. } => Rc::clone(core),
+            _ => panic!("the library is not open"),
+        }
+    }
+}
+
+fn open_in(folder: &Rc<tempfile::TempDir>) -> Running {
+    init_backend();
     let window = MainWindow::new().unwrap();
-    connect(&window, &Core::start());
+    let path = folder.path().to_owned();
+    let startup = Startup::with(move || open_core(&path, None));
+    let spawn = |task| TASKS.with_borrow_mut(|tasks| tasks.push(task));
+    let screens = connect(&window, startup, spawn);
+    // On a busy machine opening can take longer than the program waits.
+    while matches!(&*screens.state.borrow(), State::Opening { .. }) {
+        std::thread::sleep(Duration::from_millis(5));
+        screens.poll();
+    }
     window.show().unwrap();
-    window
+    settle();
+    Running {
+        window,
+        screens,
+        folder: Rc::clone(folder),
+    }
+}
+
+fn open() -> Running {
+    open_in(&Rc::new(tempfile::tempdir().unwrap()))
+}
+
+/// Runs the tasks of the interface, and those that they start, to their end.
+fn settle() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    loop {
+        // Lets change handlers and new elements settle.
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1));
+        let tasks = TASKS.take();
+        if tasks.is_empty() {
+            return;
+        }
+        for task in tasks {
+            runtime.block_on(task);
+        }
+    }
 }
 
 fn with_role(window: &MainWindow, role: AccessibleRole) -> Vec<ElementHandle> {
@@ -44,8 +160,7 @@ fn press(window: &MainWindow, key: Key) {
     ] {
         window.window().dispatch_event(event);
     }
-    // Lets change handlers and new elements settle.
-    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(1));
+    settle();
 }
 
 fn has_label(window: &MainWindow, label: &str) -> bool {
@@ -69,6 +184,7 @@ fn every_section_is_listed_and_opens_its_own_screen() {
 
     for (index, entry) in entries.iter().enumerate() {
         entry.invoke_accessible_default_action();
+        settle();
         assert_eq!(screen(&window), titles[index]);
         assert_eq!(entry.accessible_item_index(), Some(index));
         assert_eq!(entry.accessible_item_count(), Some(titles.len()));
@@ -122,6 +238,9 @@ fn every_accent_can_be_chosen_under_its_own_name() {
     let choices = with_role(&window, AccessibleRole::RadioButton);
     // The three themes come first.
     assert_eq!(choices.len(), 3 + accents.len());
+    let stored: Vec<_> = ACCENTS.iter().map(|accent| format!("{accent:?}")).collect();
+    let shown: Vec<_> = accents.iter().map(|accent| format!("{accent:?}")).collect();
+    assert_eq!(stored, shown);
     for (choice, accent) in choices[3..].iter().zip(accents) {
         choice.invoke_accessible_default_action();
         assert_eq!(tokens.get_accent_choice(), accent);
@@ -136,7 +255,7 @@ fn every_accent_can_be_chosen_under_its_own_name() {
 fn about_shows_the_slint_widget_and_the_version() {
     let window = open();
     assert!(!has_label(&window, "#MadeWithSlint"));
-    ElementHandle::find_by_accessible_label(&window, "About")
+    ElementHandle::find_by_accessible_label(&window.window, "About")
         .next()
         .expect("About is in the top-level navigation")
         .invoke_accessible_default_action();
@@ -152,6 +271,7 @@ fn everything_that_can_be_pressed_has_a_name() {
     let window = open();
     for info in window.global::<Sections>().get_all().iter() {
         window.global::<Sections>().set_current(info.section);
+        settle();
         for role in [
             AccessibleRole::Button,
             AccessibleRole::ListItem,
@@ -162,4 +282,12 @@ fn everything_that_can_be_pressed_has_a_name() {
             }
         }
     }
+}
+
+/// Text inside a control must not appear a second time, next to the control's own name.
+#[test]
+fn a_control_is_one_element_for_a_screen_reader() {
+    let window = open();
+    let named = ElementHandle::find_by_accessible_label(&window.window, "Songs");
+    assert_eq!(named.count(), 1);
 }

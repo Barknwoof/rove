@@ -1,12 +1,18 @@
 import { Tokens } from "tokens.slint";
-import { Appearance } from "appearance.slint";
+import { App, LoginStorage, Problem, Stage } from "app.slint";
+import { Appearance, ThemeChoice } from "appearance.slint";
+import { Catalogue } from "catalogue.slint";
+import { RowData } from "components/row-list.slint";
 import { Section, SectionInfo, Sections } from "sections.slint";
 import { Sidebar } from "components/sidebar.slint";
 import { AboutScreen, AppInfo } from "screens/about.slint";
 import { LibraryScreen } from "screens/library.slint";
+import { ProblemScreen } from "screens/problem.slint";
 import { SettingsScreen } from "screens/settings.slint";
 
-export { AppInfo, Appearance, Section, Sections, Tokens }
+export {
+    App, AppInfo, Appearance, Catalogue, LoginStorage, Problem, RowData, Section, Sections, Stage, ThemeChoice, Tokens
+}
 
 export component MainWindow inherits Window {
     title: "Rove";
@@ -17,15 +23,22 @@ export component MainWindow inherits Window {
     background: Tokens.surface-base;
     default-font-size: Tokens.type-body.size;
 
-    HorizontalLayout {
+    private property <Section> section: Sections.current;
+    changed section => { Catalogue.show(root.section); }
+
+    if App.stage == Stage.failed: ProblemScreen { width: 100%; height: 100%; }
+    // While the library opens, the sidebar is there and the content is empty.
+    if App.stage != Stage.failed: HorizontalLayout {
         Sidebar { }
         Rectangle {
             clip: true;
             horizontal-stretch: 1;
-            for info in Sections.all: Rectangle {
-                if info.section == Sections.current && info.empty-title != "": LibraryScreen { info: info; width: 100%; height: 100%; }
+            if App.stage == Stage.ready: Rectangle {
+                for info in Sections.all: Rectangle {
+                    if info.section == Sections.current && info.empty-title != "": LibraryScreen { info: info; width: 100%; height: 100%; }
+                }
+                if Sections.current == Section.settings: SettingsScreen { width: 100%; height: 100%; }
             }
-            if Sections.current == Section.settings: SettingsScreen { width: 100%; height: 100%; }
             if Sections.current == Section.about: AboutScreen { width: 100%; height: 100%; }
         }
     }

@@ -1,0 +1,52 @@
+import { Tokens } from "../tokens.slint";
+
+// The scroll bar of a long list. The one of the standard style is 2 px wide, 16 px high in a long list, and almost
+// invisible in the dark theme. For the pointer only: the keyboard scrolls the list itself.
+export component ScrollThumb inherits Rectangle {
+    // Zero or negative, like `content-y`.
+    in-out property <length> value;
+    in property <length> content-height;
+    in property <length> page-height;
+
+    private property <length> maximum: max(0px, root.content-height - root.page-height);
+    private property <length> travel: root.height - thumb.height;
+
+    function move-to(value: length) {
+        root.value = clamp(value, -root.maximum, 0px);
+    }
+
+    width: Tokens.spacing-lg;
+    visible: root.maximum > 0px;
+
+    thumb := Rectangle {
+        x: root.width - self.width - Tokens.spacing-xs;
+        y: root.maximum > 0px ? root.travel * (-root.value / root.maximum) : 0px;
+        width: touch.has-hover || touch.pressed ? Tokens.spacing-sm : Tokens.spacing-xs;
+        height: min(root.height, max(Tokens.size-touch-target, root.height * (root.page-height / max(1px, root.content-height))));
+        border-radius: Tokens.radius-full;
+        background: Tokens.outline-strong;
+    }
+
+    touch := TouchArea {
+        // Where on the thumb it was taken. Beside the thumb, the thumb jumps to the pointer.
+        private property <length> grip;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                self.grip = self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height ? self.mouse-y - thumb.y : thumb.height / 2;
+                self.follow();
+            }
+        }
+        moved => { self.follow(); }
+        scroll-event(event) => {
+            root.move-to(root.value + event.delta-y);
+            return accept;
+        }
+
+        function follow() {
+            if (root.travel > 0px) {
+                root.move-to(-root.maximum * ((self.mouse-y - self.grip) / root.travel));
+            }
+        }
+    }
+}

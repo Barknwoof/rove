@@ -85,6 +85,7 @@ fn settings_and_events_cross_and_survive_a_restart() {
     let (core, events) = open(&folder, Arc::default());
     let mut config = core.config();
     config.appearance.theme = Theme::Dark;
+    config.appearance.accent = rove_ffi::Accent::Tide;
     config.playback.volume_percent = 12;
     wait(core.set_config(config.clone())).unwrap();
     assert_eq!(core.config(), config);

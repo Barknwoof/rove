@@ -1,0 +1,25 @@
+import { RowData } from "components/row-list.slint";
+import { Section } from "sections.slint";
+
+// What the library holds. The program fills it (src/screens/library.rs).
+export global Catalogue {
+    // The program knows whether there is music.
+    in property <bool> known;
+    in property <bool> has-sources;
+    in property <bool> has-music;
+
+    // The rows of the section `listed`. Rows are read when they are first shown.
+    in property <[RowData]> rows;
+    in property <Section> listed: Section.home;
+    // The last read of the list failed.
+    in property <bool> failed;
+
+    // The user went to a section.
+    callback show(section: Section);
+    // The library changed behind the screen.
+    callback changed();
+
+    public pure function has-list(section: Section) -> bool {
+        return section == Section.songs || section == Section.albums || section == Section.artists;
+    }
+}

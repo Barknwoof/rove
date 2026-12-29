@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.rove.R
+import app.rove.platform.CoreState
 import app.rove.ui.screens.AboutScreen
 import app.rove.ui.screens.LibraryScreen
 import app.rove.ui.screens.SettingsScreen
@@ -47,7 +48,7 @@ import kotlinx.coroutines.launch
 private val WideLayout = 840.dp
 
 @Composable
-fun RoveApp(version: String) {
+fun RoveApp(core: CoreState) {
     var section by rememberSaveable { mutableStateOf(Section.Home) }
     var theme by rememberSaveable { mutableStateOf(ThemeChoice.System) }
     var accent by rememberSaveable { mutableStateOf(RoveAccent.Default) }
@@ -63,8 +64,8 @@ fun RoveApp(version: String) {
                     onAccent = { accent = it },
                     modifier = modifier,
                 )
-                Section.About -> AboutScreen(version = version, modifier = modifier)
-                else -> LibraryScreen(section = section, modifier = modifier)
+                Section.About -> AboutScreen(core = core, modifier = modifier)
+                else -> LibraryScreen(section = section, core = core, modifier = modifier)
             }
         }
     }

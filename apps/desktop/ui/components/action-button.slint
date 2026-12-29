@@ -1,0 +1,31 @@
+import { Tokens } from "../tokens.slint";
+import { Pressable } from "pressable.slint";
+import { LabelText } from "text.slint";
+
+// A quiet button with a text.
+export component ActionButton inherits Pressable {
+    in property <string> label;
+
+    height: Tokens.size-control;
+    min-width: layout.min-width;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.activated(); }
+
+    Rectangle {
+        border-radius: Tokens.radius-control;
+        border-width: Tokens.spacing-hairline;
+        border-color: Tokens.outline-strong;
+        background: root.pressed ? Tokens.surface-pressed : root.has-hover ? Tokens.surface-hover : transparent;
+        animate background { duration: Tokens.motion-quick; }
+        layout := HorizontalLayout {
+            padding-left: Tokens.spacing-md;
+            padding-right: Tokens.spacing-md;
+            LabelText {
+                text: root.label;
+                color: Tokens.accent;
+            }
+        }
+    }
+}
