@@ -50,7 +50,7 @@ S1, S4 and S6 bring phone evidence forward. They do not start the Android or iOS
 - [x] Migration 0001 applies, rolls back on an injected fault, and refuses a newer version.
 - [x] A canary secret does not appear in logs, errors or the database.
 - [x] A keystore round trip works on Windows, macOS, Linux and an Android emulator.
-- [x] S1 and S2 have written answers, and the owner has accepted them. (Accessibility in S2 is deferred, untested.)
+- [x] S1 and S2 have written answers, and the owner has accepted them. (S2 screen reader part deferred by the owner, untested.)
 
 ## Phase 2: First player. Complexity XL
 **Why XL:** real-time audio, gapless joins, seeking and device changes are the hardest code in the core.
