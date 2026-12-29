@@ -44,6 +44,8 @@ unused-allowed-license = "allow"
 # Slint enters with the desktop interface. Until then its exceptions match nothing.
 unused-license-exception = "allow"
 exceptions = [
+    # Public domain dedication, pulled in by Slint for the Linux tray icon.
+    { allow = ["Unlicense"], crate = "ksni" },
     { allow = ["LicenseRef-Slint-Royalty-free-2.0"], crate = "slint" },
     { allow = ["LicenseRef-Slint-Royalty-free-2.0"], crate = "slint-build" },
     { allow = ["LicenseRef-Slint-Royalty-free-2.0"], crate = "slint-macros" },
