@@ -1,0 +1,146 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CORE_CRATES: -p rove-types -p rove-platform -p rove-provider -p rove-db -p rove-net -p rove-app -p rove-ffi
+
+defaults:
+  run:
+    # Git Bash on Windows. GitHub adds `-eo pipefail`.
+    shell: bash
+
+jobs:
+  rules:
+    name: Format, file size, dependency rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --all --check
+      - run: bash tools/check-file-size.sh
+      - run: cargo test --locked -p rove-testkit --test dependency_rules
+
+  test:
+    name: Clippy and tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  keystore:
+    name: Keystore round trip (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      KEYSTORE_TEST: platform::secrets::tests::round_trip_in_the_system_keystore
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install a Secret Service
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y dbus gnome-keyring
+      - run: cargo test --locked -p rove-desktop --no-run
+      # A filter that matches nothing also succeeds, so each step insists on one passed test.
+      - name: Round trip (Credential Manager or Keychain)
+        if: runner.os != 'Linux'
+        run: |
+          cargo test --locked -p rove-desktop -- --ignored --exact "$KEYSTORE_TEST" | tee keystore.log
+          grep -q '1 passed' keystore.log
+      - name: Round trip (Secret Service)
+        if: runner.os == 'Linux'
+        # The password only unlocks an empty keyring that lives as long as this step.
+        run: |
+          cat > "$RUNNER_TEMP/keystore.sh" <<'EOF'
+          set -euo pipefail
+          printf 'ci-only' | gnome-keyring-daemon --unlock --components=secrets
+          cargo test --locked -p rove-desktop -- --ignored --exact "$KEYSTORE_TEST" | tee keystore.log
+          grep -q '1 passed' keystore.log
+          EOF
+          XDG_DATA_HOME="$(mktemp -d)" XDG_RUNTIME_DIR="$(mktemp -d)" \
+            dbus-run-session -- bash "$RUNNER_TEMP/keystore.sh"
+
+  deny:
+    name: Licences, advisories and sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      # Also keeps ~/.cargo/bin, so cargo-deny is built only when its version changes.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo install cargo-deny --locked --version 0.22.3
+      - run: cargo deny --locked --workspace check
+
+  android:
+    name: Core crates for Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Bundled SQLite is C, so even `cargo check` needs the NDK compiler.
+      - name: Use the NDK of the runner
+        run: |
+          bin="${ANDROID_NDK_LATEST_HOME:?the runner has no NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          # The lowest API level this NDK supports. The Android app will set the real minimum.
+          clang="$(find "$bin" -name 'aarch64-linux-android[0-9]*-clang' | sort -V | head -n 1)"
+          test -x "$clang"
+          {
+            echo "CC_aarch64_linux_android=$clang"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$clang"
+          } >> "$GITHUB_ENV"
+      # Word splitting is intended.
+      - run: cargo check --locked --target aarch64-linux-android $CORE_CRATES
+
+  ios:
+    name: Core crates for iOS
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup target add aarch64-apple-ios
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo check --locked --target aarch64-apple-ios $CORE_CRATES

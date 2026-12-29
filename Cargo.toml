@@ -1,0 +1,53 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/desktop"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+# Shared file: only Agent 1 edits it. Ask with the crate name, licence and reason (docs/MODULE_OWNERSHIP.md).
+[workspace.dependencies]
+rove-types = { path = "crates/types" }
+rove-platform = { path = "crates/platform" }
+rove-provider = { path = "crates/provider" }
+rove-db = { path = "crates/db" }
+rove-net = { path = "crates/net" }
+rove-app = { path = "crates/app" }
+rove-ffi = { path = "crates/ffi" }
+rove-testkit = { path = "crates/testkit" }
+
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", default-features = false }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+zeroize = "1"
+reqwest = { version = "0.13", default-features = false }
+url = "2"
+uniffi = "0.33"
+toml = "1"
+tempfile = "3"
+keyring = "4.2"
+slint = "1.19"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "warn"
+print_stdout = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+# A provider panic must stay inside its own task group (ARCHITECTURE.md section 5).
+panic = "unwind"

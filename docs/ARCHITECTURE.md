@@ -112,10 +112,13 @@ A provider must implement only a descriptor, a probe, a catalogue and one way to
 pub type Fut<'a, T> = Pin<Box<dyn Future<Output = Result<T, ProviderError>> + Send + 'a>>;
 
 /// Random id made when the user adds a source. Never a URL, so moving a server keeps the library.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)] pub struct SourceId(pub Arc<str>);
+/// 1 to 64 ASCII letters, digits, `-` or `_`, so `kind:source:remote-id` needs no escaping.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)] pub struct SourceId(Arc<str>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum ItemKind { Track, Album, Artist, Playlist, Genre }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ItemKey { pub source: SourceId, pub kind: ItemKind, pub remote_id: Arc<str> }
+/// Servers number cover art apart from albums and artists, so it has its own reference.
+pub struct ArtworkRef { pub source: SourceId, pub remote_id: Arc<str> }
 
 pub trait Provider: Send + Sync {
     fn descriptor(&self) -> &Descriptor;
@@ -128,9 +131,12 @@ pub trait Provider: Send + Sync {
 }
 pub trait Catalogue: Send + Sync {
     fn changes(&self, after: Option<Cursor>, limit: u32) -> Fut<'_, ChangeBatch>;
-    fn item(&self, key: &ItemKey) -> Fut<'_, Item>;
-    fn artwork(&self, key: &ItemKey, max_px: u32) -> Fut<'_, Box<dyn ByteStream>>;
+    fn item<'a>(&'a self, key: &'a ItemKey) -> Fut<'a, Item>;
+    fn artwork<'a>(&'a self, artwork: &'a ArtworkRef, max_px: Option<u32>) -> Fut<'a, Box<dyn ByteStream>>;
 }
+/// `Full`: items not seen in the whole run are gone. `Incremental`: only `removed` items are.
+pub enum ScanKind { Full, Incremental }
+pub struct ChangeBatch { pub scan: ScanKind, pub items: Vec<Item>, pub removed: Vec<ItemKey>, pub next: Cursor, pub more: bool }
 pub enum Playback<'a> {
     /// Rove receives bytes. Engine, EQ, gapless and cache all apply.
     Stream(&'a dyn StreamSource),
@@ -138,16 +144,23 @@ pub enum Playback<'a> {
     Handoff(&'a dyn HandoffPlayer),
 }
 pub trait StreamSource: Send + Sync {
-    fn open(&self, track: &ItemKey, request: StreamRequest) -> Fut<'_, Box<dyn ByteStream>>;
+    fn open<'a>(&'a self, track: &'a ItemKey, request: StreamRequest) -> Fut<'a, Box<dyn ByteStream>>;
 }
-pub struct StreamRequest { pub byte_offset: u64, pub start_ms: u64, pub quality: Quality }
+pub struct StreamRequest { pub start: StreamStart, pub quality: Quality }
+/// A stored file can be entered at any byte, a live transcode only at a time.
+pub enum StreamStart { Byte(u64), TimeMs(u64) }
 pub enum Quality { Original, Transcode { codec: Arc<str>, max_kbps: u32 } }
 pub trait ByteStream: Send {
     fn info(&self) -> &StreamInfo;
     fn read<'a>(&'a mut self, buf: &'a mut [u8]) -> Fut<'a, usize>;
 }
-pub struct StreamInfo { pub mime: Option<String>, pub length: Option<u64>, pub ranged: bool, pub transcoded: bool }
-pub trait HandoffPlayer: Send + Sync { fn play(&self, track: &ItemKey) -> Fut<'_, ()>; fn pause(&self) -> Fut<'_, ()>; }
+/// `start` is where the body really begins, because a server may ignore the request.
+pub struct StreamInfo { pub mime: Option<String>, pub total_bytes: Option<u64>, pub start: StreamStart, pub ranged: bool, pub transcoded: bool }
+pub trait HandoffPlayer: Send + Sync {
+    fn play<'a>(&'a self, track: &'a ItemKey) -> Fut<'a, ()>;
+    fn pause(&self) -> Fut<'_, ()>;
+    fn resume(&self) -> Fut<'_, ()>;
+}
 #[derive(Default)]
 pub struct Features<'a> {
     pub search: Option<&'a dyn Search>, pub favourites: Option<&'a dyn Favourites>,
@@ -155,8 +168,9 @@ pub struct Features<'a> {
     pub lyrics: Option<&'a dyn LyricsSource>, pub play_reports: Option<&'a dyn PlayReports>,
     pub remote_queue: Option<&'a dyn RemoteQueue>, pub similarity: Option<&'a dyn Similarity>,
 }
-/// `detail` is already stripped of URLs, tokens and user names.
-pub struct ProviderError { pub kind: ErrorKind, pub retry_after: Option<Duration>, pub detail: String }
+/// `Redacted` can only be made by a constructor that scrubs URLs and `name=value` pairs.
+pub struct ProviderError { pub kind: ErrorKind, pub retry_after: Option<Duration>, pub detail: Redacted }
+/// Lives in `rove-types`, because `rove-net` reports the same kinds.
 pub enum ErrorKind {
     Offline, Timeout, Tls, AuthRejected, AuthLockedOut, NotPermitted, NotFound,
     RateLimited, Unsupported, BadResponse, ServerFault, Cancelled,
@@ -251,7 +265,7 @@ Stock UniFFI 0.33 generates Kotlin and Swift from one crate (TD-006). Desktop ca
 - **Crosses:** commands, records, enums, page handles, events, foreign traits for the secret store, connectivity and media session. **Does not cross:** display strings, SQL, tokens, stream URLs, per-row calls.
 - **Chunky calls:** one call returns a full screen model or a page of up to 200 rows. Lists use a `ViewId` with a version; `page(view, version, offset, limit)` answers `Stale` if the data moved.
 - **Events:** one ordered listener. Library changes are merged to 10 per second at most and say *what changed*, not the data. Playback position is a timestamped snapshot that clients extrapolate, so there is no ticking.
-- **Threads:** UniFFI async calls run on the core's Tokio runtime. Clients never block a UI thread. Dropped Kotlin or Swift tasks cancel the Rust future.
+- **Threads:** UniFFI async calls run on the core's Tokio runtime. Clients never block a UI thread. UniFFI 0.33 has no general cancellation: a cancelled Swift task keeps polling until the Rust future ends. Every operation that can run long therefore takes an operation id and is stopped with an explicit `cancel(op)`, which ends it with `Cancelled` (TD-024).
 - **Audio callback:** outside UniFFI, because it must not allocate.
 ```rust
 /// Fills interleaved frames. Returns frames written; the rest is already silence.
@@ -265,11 +279,10 @@ pub unsafe extern "C" fn rove_render_f32(renderer: *mut Renderer, out: *mut f32,
 ```
 
 ## 8. Database
-One SQLite file (bundled, WAL), one writer thread with batched transactions, a small pool of readers. Migrations are numbered SQL files applied in a transaction against `PRAGMA user_version`, with a backup before each and a refusal to open a newer schema.
+One SQLite file (bundled, WAL), one writer thread with batched transactions, a small pool of readers. Migrations are numbered SQL files each applied in its own transaction, which also sets `PRAGMA user_version`. An existing file is backed up once before an upgrade, and a newer schema is refused.
 
 **Two ideas carry the design.** Catalogue rows (`track`, `album`, `artist`) belong to one source and can be deleted. An `identity` is Rove's own notion of the same recording, release or artist across sources; plays, stats and playlists point to it and are never deleted by a sync. Identities match by MBID first, then by a normalised key plus duration for tracks. Merges are recorded in `merged_into`, so they can be undone.
 ```sql
-PRAGMA foreign_keys = ON;
 CREATE TABLE setting(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT, WITHOUT ROWID;
 CREATE TABLE source(id INTEGER PRIMARY KEY, uid TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, name TEXT NOT NULL,
   config_json TEXT NOT NULL DEFAULT '{}', credential_ref TEXT, -- a keystore handle, never the secret
@@ -279,7 +292,8 @@ CREATE TABLE source_capability(source_id INTEGER NOT NULL REFERENCES source(id) 
 CREATE TABLE sync_state(source_id INTEGER NOT NULL REFERENCES source(id) ON DELETE CASCADE, scope TEXT NOT NULL,
   cursor TEXT, generation INTEGER NOT NULL DEFAULT 0, finished_ms INTEGER, last_error TEXT, PRIMARY KEY(source_id, scope)) STRICT, WITHOUT ROWID;
 CREATE TABLE identity(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('track','album','artist')),
-  mbid TEXT, match_key TEXT NOT NULL, merged_into INTEGER REFERENCES identity(id)) STRICT;
+  mbid TEXT, match_key TEXT NOT NULL, duration_ms INTEGER, -- tracks only: the reference length for matching
+  merged_into INTEGER REFERENCES identity(id)) STRICT;
 CREATE UNIQUE INDEX identity_mbid ON identity(kind, mbid) WHERE mbid IS NOT NULL AND merged_into IS NULL;
 CREATE INDEX identity_match ON identity(kind, match_key);
 CREATE TABLE artwork(id INTEGER PRIMARY KEY, origin TEXT NOT NULL, origin_ref TEXT NOT NULL, sha256 TEXT,
@@ -335,6 +349,7 @@ CREATE TABLE playlist(id INTEGER PRIMARY KEY, uid TEXT NOT NULL UNIQUE, source_i
 CREATE TABLE playlist_item(playlist_id INTEGER NOT NULL REFERENCES playlist(id) ON DELETE CASCADE, position INTEGER NOT NULL,
   identity_id INTEGER NOT NULL REFERENCES identity(id), track_id INTEGER REFERENCES track(id) ON DELETE SET NULL,
   title TEXT NOT NULL, artist TEXT NOT NULL, reason_json TEXT, PRIMARY KEY(playlist_id, position)) STRICT, WITHOUT ROWID;
+CREATE INDEX playlist_item_track ON playlist_item(track_id); -- else removing a source checks every playlist row per track
 CREATE TABLE smart_rule(playlist_id INTEGER PRIMARY KEY REFERENCES playlist(id) ON DELETE CASCADE, rule_version INTEGER NOT NULL, rule_json TEXT NOT NULL,
   depends INTEGER NOT NULL, dirty INTEGER NOT NULL DEFAULT 1, seed INTEGER NOT NULL DEFAULT 0, evaluated_ms INTEGER, next_due_ms INTEGER) STRICT;
 CREATE INDEX smart_dirty ON smart_rule(dirty, next_due_ms);
@@ -359,8 +374,9 @@ CREATE TABLE lyrics(identity_id INTEGER NOT NULL REFERENCES identity(id), origin
 CREATE TABLE search_ref(rowid INTEGER PRIMARY KEY, kind TEXT NOT NULL, entity_id INTEGER NOT NULL, UNIQUE(kind, entity_id)) STRICT;
 CREATE VIRTUAL TABLE search USING fts5(title, artist, album, content='', contentless_delete=1,
   tokenize='unicode61 remove_diacritics 2', prefix='2 3');
-PRAGMA user_version = 1;
 ```
+
+`identity.duration_ms` is the length of the first recording seen. Later tracks are compared with it, so small differences cannot add up, and a track in a playlist can be matched again after its source was removed.
 
 Stats tables are caches: they are updated in the same transaction as the play and can be rebuilt from `play`. The queue and stored plays keep their own titles, so a removed server still shows readable history. The writer updates `search` with each catalogue batch. A second, typo-tolerant pass is a Phase 5 option.
 

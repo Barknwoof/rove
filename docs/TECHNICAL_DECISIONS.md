@@ -163,3 +163,16 @@ This file serves as Rove's DECISIONS.md. The owner gave the go-ahead on 2026-12-
 - **Proposal.** Cargo, Gradle and XcodeGen, driven by a `justfile`, with GitHub Actions on Linux, Windows and macOS. Windows and macOS packages build on their own systems.
 - **Consequences.** Familiar tools. macOS runners are the slow and costly part, so iOS jobs run by path and nightly.
 - **Reversibility.** High. **Status.** Accepted 2026-12-29.
+
+## TD-023 Corrections to the provider contract and schema sketches
+- **Context.** Building the sketches in ARCHITECTURE.md sections 5 and 8 showed gaps.
+- **Decision.** `ErrorKind` lives in `rove-types`. Error detail is `Redacted`, not text. Artwork is fetched by its own reference. A stream starts at a byte or at a time, never both, and reports where it really started. A change batch says whether it is full or incremental. `identity` keeps a reference duration, and `playlist_item` has an index on its track. Pragmas are set in Rust, because `foreign_keys` has no effect inside a transaction.
+- **Consequences.** Sections 5 and 8 match the code.
+- **Reversibility.** High until the first release. **Status.** Accepted 2026-12-29 by Agent 1.
+
+## TD-024 Explicit cancellation across the FFI
+- **Context.** UniFFI's manual says it does not support cancellation, and its 0.33.0 Swift template polls until the future is ready.
+- **Options.** Rely on dropped tasks; an explicit cancel method; no cancellation.
+- **Decision.** Explicit. Long operations take an operation id, and `cancel(op)` ends them. Clients call it from Swift's `withTaskCancellationHandler` and from Kotlin's coroutine cancellation, so both behave the same.
+- **Consequences.** A little more client code. Behaviour does not depend on the generator.
+- **Reversibility.** High. **Status.** Accepted 2026-12-29 by Agent 1.
