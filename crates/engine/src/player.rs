@@ -84,6 +84,8 @@ pub struct Player<T> {
     decoding: Option<EntryId>,
     /// The entry prepared to follow it.
     prepared: Option<EntryId>,
+    /// What the queue had next when that was prepared. It differs from `prepared` if an entry could not be opened.
+    wanted: Option<EntryId>,
     block: Vec<i32>,
     /// How much of `block` is in the ring.
     sent: usize,
@@ -105,6 +107,7 @@ impl<T: Send> Player<T> {
             sequence: None,
             decoding: None,
             prepared: None,
+            wanted: None,
             block: Vec::new(),
             sent: 0,
             marks: VecDeque::new(),
@@ -211,6 +214,7 @@ impl<T: Send> Player<T> {
         self.sequence = None;
         self.decoding = None;
         self.prepared = None;
+        self.wanted = None;
         self.switching = None;
         self.marks.clear();
         self.block.clear();
@@ -293,6 +297,7 @@ impl<T: Send> Player<T> {
         self.switching = None;
         self.sequence = None;
         self.prepared = None;
+        self.wanted = None;
         if let Some(output) = &self.output {
             output.feed.discard();
         }
@@ -341,12 +346,18 @@ impl<T: Send> Player<T> {
             sample_rate_hz: info.sample_rate_hz,
             channels: info.channels,
         };
-        if self
-            .output
-            .as_ref()
-            .is_some_and(|output| output.format == format)
+        if let Some(output) = &mut self.output
+            && output.format == format
         {
-            return true;
+            // It may be paused from before, when a new track is asked to play.
+            return match output.stream.set_running(!self.paused) {
+                Ok(()) => true,
+                Err(error) => {
+                    self.stop();
+                    self.events.push(Event::OutputFailed(error));
+                    false
+                }
+            };
         }
         self.output = None;
         // Half a second.
@@ -385,25 +396,42 @@ impl<T: Send> Player<T> {
         }
     }
 
-    /// Opens the track after the one being decoded, so that the join has no gap.
+    /// Opens the track after the one being decoded, so that the join has no gap. An entry that cannot be opened is
+    /// reported and the one after it is tried, at most once round the queue.
     fn prepare_next(&mut self) {
         let Some(decoding) = self.decoding else {
             return;
         };
-        let next = self.queue.after(decoding).map(|entry| entry.id);
-        if next == self.prepared || self.switching.is_some() {
+        let wanted = self.queue.after(decoding).map(|entry| entry.id);
+        if wanted == self.wanted || self.switching.is_some() {
             return;
         }
-        let decoder = next.and_then(|id| match self.open(id) {
-            Ok(decoder) => Some(decoder),
-            Err(error) => {
-                self.events.push(Event::Failed(id, error));
-                None
+        self.wanted = wanted;
+        let mut next = wanted;
+        let mut found = None;
+        for _ in 0..self.queue.len() {
+            let Some(id) = next else {
+                break;
+            };
+            match self.open(id) {
+                Ok(decoder) => {
+                    found = Some((id, decoder));
+                    break;
+                }
+                Err(error) => {
+                    self.events.push(Event::Failed(id, error));
+                    // With repeat one there is no other entry to go on to.
+                    next = self
+                        .queue
+                        .after(id)
+                        .map(|entry| entry.id)
+                        .filter(|after| *after != id);
+                }
             }
-        });
-        self.prepared = decoder.as_ref().and(next);
+        }
+        self.prepared = found.as_ref().map(|(id, _)| *id);
         if let Some(sequence) = &mut self.sequence {
-            sequence.queue(decoder);
+            sequence.queue(found.map(|(_, decoder)| decoder));
         }
     }
 
@@ -457,6 +485,7 @@ impl<T: Send> Player<T> {
                     if let Some(id) = self.prepared.take() {
                         self.decoding = Some(id);
                         self.mark(id, 0);
+                        self.wanted = None;
                         self.prepare_next();
                     }
                 }
@@ -502,6 +531,7 @@ impl<T: Send> Player<T> {
             {
                 self.decoding = Some(id);
                 self.mark(id, 0);
+                self.wanted = None;
                 self.prepare_next();
             }
         } else {

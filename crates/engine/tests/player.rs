@@ -153,6 +153,37 @@ fn a_device_that_races_ahead_still_reports_every_track() {
 }
 
 #[test]
+fn a_missing_file_in_the_middle_does_not_end_the_queue() {
+    let (mut player, device) = player();
+    play(&mut player, &[FIRST, "no-such.flac", SECOND]);
+    let events = run(&mut player, &device);
+    assert!(device.played() == decoded(WHOLE));
+    assert!(
+        matches!(
+            events[..],
+            [
+                Event::Failed(2, _),
+                Event::Started(1),
+                Event::Started(3),
+                Event::Ended
+            ]
+        ),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn playing_something_else_while_paused_is_heard() {
+    let (mut player, device) = player();
+    play(&mut player, &[WHOLE]);
+    player.tick();
+    player.handle(Command::Pause);
+    play(&mut player, &[FIRST]);
+    run(&mut player, &device);
+    assert!(device.played() == decoded(FIRST));
+}
+
+#[test]
 fn another_rate_reopens_the_device_after_the_last_sample() {
     let (mut player, device) = player();
     play(&mut player, &[FIRST, HIGH]);
