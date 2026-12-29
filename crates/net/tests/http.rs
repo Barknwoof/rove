@@ -220,7 +220,11 @@ async fn an_unreachable_server_is_offline() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     drop(listener);
-    let error = client()
+    // Windows takes about 2 s per refused connection, so retries would run into the total limit.
+    let mut once = config();
+    once.retry.max_retries = 0;
+    let error = HttpClient::new(once)
+        .unwrap()
         .send(Request::get(&url).unwrap())
         .await
         .unwrap_err();

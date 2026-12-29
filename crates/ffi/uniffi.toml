@@ -1,5 +1,7 @@
 [bindings.kotlin]
 package_name = "app.rove.ffi"
+# The default output calls Reference.reachabilityFence, which Android has only from 9 (API 28).
+java_8_compatible = true
 
 # Not the name of the main class, because Swift cannot tell a module from a type of the same name.
 [bindings.swift]
