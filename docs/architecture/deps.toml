@@ -2,6 +2,7 @@
 # Dev-dependencies on rove-testkit are allowed everywhere and are not listed.
 [allowed]
 rove-types = []
+rove-audio = ["rove-types"]
 rove-platform = ["rove-types"]
 rove-provider = ["rove-types"]
 rove-db = ["rove-types"]
