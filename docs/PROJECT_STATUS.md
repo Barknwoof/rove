@@ -24,17 +24,17 @@ Cap: three implementing at once. See MODULE_OWNERSHIP.md.
 | Trademark check on the name "Rove" | Check before a public release | Phase 9 |
 
 ## Phase 1 exit tests
-Run on 2026-12-29 at commit 79bd78d, where all 12 CI jobs passed. Four are met, two are open.
+Run on 2026-12-29 at commit 79bd78d, where all 12 CI jobs passed. Five are met, one is open.
 
 | Exit test | State | Evidence |
 |---|---|---|
-| Builds and foundation tests on five targets; shells show a value from the core | Open: the desktop app has been started on Linux only | CI; the Android and iOS shell tests; screenshots of the Linux desktop app |
+| Builds and foundation tests on five targets; shells show a value from the core | Open: the desktop app has not been started on Windows | CI; the Android and iOS shell tests; screenshots of the Linux desktop app; on macOS a release build of bb5967c opened its window with 20,000 tracks (window list only, contents not checked) |
 | The dependency test fails on a forbidden edge | Met | Added rove-net to rove-db on purpose: `dependency_rules` failed, then the edit was undone |
 | Migration 0001 applies, rolls back, refuses a newer version | Met | `rove-db` tests |
 | No canary secret in logs, errors or database | Met | `rove-app`, `rove-ffi`, `rove-net` tests |
 | Keystore round trip on Windows, macOS, Linux, Android emulator | Met | CI keystore jobs and the Android 14 and Android 8 emulator steps |
-| S1 and S2 answered and accepted by the owner | Open | S1 is provisional (spikes/S1-uniffi.md): Swift pages miss the budget on a simulator, Kotlin pages meet it on an emulator. S2 is conditional: scrolling passes, Orca reports wrong list sizes, NVDA and VoiceOver are not tested. The owner accepted S1 on 2026-12-29 (re-measure on real phones) and has not accepted S2 |
+| S1 and S2 answered and accepted by the owner | Met, with accessibility deferred | S1 accepted, to be measured again on real phones. S2: keep Slint; screen readers are deferred by the owner and untested (Orca reports wrong list sizes, NVDA and VoiceOver not run) |
 
 ## Early Phase 2 work
-The owner asked on 2026-12-29 to keep the project moving while S2 is open. FLAC decoding (`rove-audio`, spike S3) is
+The owner asked on 2026-12-29 to keep the project moving and Phase 2 does not wait for the screen reader checks. FLAC decoding (`rove-audio`, spike S3) is
 on branch phase-2-decode.
