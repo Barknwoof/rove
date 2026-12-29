@@ -24,4 +24,13 @@ Cap: three implementing at once. See MODULE_OWNERSHIP.md.
 | Trademark check on the name "Rove" | Check before a public release | Phase 9 |
 
 ## Phase 1 exit tests
-Tracked in DEVELOPMENT_ROADMAP.md. Not all met. The first batch passed CI on Linux, Windows and macOS. The Android and iOS apps, their keystores and S1 are unproven until CI has run them. S2 is conditional: scrolling passes, Orca reports wrong list sizes, NVDA and VoiceOver are not tested.
+Run on 2026-12-29 at commit 79bd78d, where all 12 CI jobs passed. Four are met, two are open.
+
+| Exit test | State | Evidence |
+|---|---|---|
+| Builds and foundation tests on five targets; shells show a value from the core | Open: the desktop app has been started on Linux only | CI; the Android and iOS shell tests; screenshots of the Linux desktop app |
+| The dependency test fails on a forbidden edge | Met | Added rove-net to rove-db on purpose: `dependency_rules` failed, then the edit was undone |
+| Migration 0001 applies, rolls back, refuses a newer version | Met | `rove-db` tests |
+| No canary secret in logs, errors or database | Met | `rove-app`, `rove-ffi`, `rove-net` tests |
+| Keystore round trip on Windows, macOS, Linux, Android emulator | Met | CI keystore jobs and the Android 14 and Android 8 emulator steps |
+| S1 and S2 answered and accepted by the owner | Open | S1 is provisional (spikes/S1-uniffi.md): Swift pages miss the budget on a simulator, Kotlin numbers are not recorded yet. S2 is conditional: scrolling passes, Orca reports wrong list sizes, NVDA and VoiceOver are not tested. The owner accepted S1 on 2026-12-29 (re-measure on real phones) and has not accepted S2 |
