@@ -1,0 +1,34 @@
+import { ScrollView } from "std-widgets.slint";
+import { Tokens } from "../tokens.slint";
+import { DisplayText } from "text.slint";
+
+// The frame of every screen: a large title, then the content, left aligned.
+export component Page {
+    in property <string> title;
+
+    // Scrolls until something that took the keyboard focus is visible. `top` is its position in the window. The last
+    // thing on a page should take the focus if the page can be long, so that the keyboard reaches the end.
+    public function reveal(top: length, height: length) {
+        if (top - Tokens.spacing-page < view.absolute-position.y) {
+            view.content-y = min(0px, view.content-y + view.absolute-position.y - top + Tokens.spacing-page);
+        } else if (top + height + Tokens.spacing-page > view.absolute-position.y + view.visible-height) {
+            view.content-y += view.absolute-position.y + view.visible-height - top - height - Tokens.spacing-page;
+        }
+    }
+
+    accessible-role: main;
+    accessible-label: root.title;
+
+    view := ScrollView {
+        horizontal-scrollbar-policy: always-off;
+
+        VerticalLayout {
+            padding: Tokens.spacing-page;
+            spacing: Tokens.spacing-page;
+            alignment: start;
+
+            DisplayText { text: root.title; }
+            @children
+        }
+    }
+}

@@ -1,0 +1,15 @@
+import { SectionInfo } from "../sections.slint";
+import { EmptyState } from "../components/empty-state.slint";
+import { Page } from "../components/page.slint";
+
+// Every section that shows music, while the library is empty.
+export component LibraryScreen inherits Page {
+    in property <SectionInfo> info;
+    title: root.info.title;
+
+    EmptyState {
+        icon: root.info.icon;
+        title: root.info.empty-title;
+        body: root.info.empty-body + " " + @tr("This early version cannot connect to a server or read local files yet.");
+    }
+}

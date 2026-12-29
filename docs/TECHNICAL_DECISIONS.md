@@ -90,7 +90,7 @@ This file serves as Rove's DECISIONS.md. The owner gave the go-ahead on 2026-12-
 ## TD-011 HTTP and TLS
 - **Options.** reqwest 0.13.5 with rustls; ureq 3.6.1; the platform's own HTTP stack.
 - **Proposal.** reqwest with rustls and the platform certificate verifier, so user-installed authorities work. Self-signed servers are pinned by confirmed fingerprint. Client certificates are a later option.
-- **Consequences.** The verifier needs a one-time Android start-up call. Its default crypto library (aws-lc) must be shown to build for every target in Phase 1; `ring` is the fallback.
+- **Consequences.** The verifier needs a one-time Android start-up call. `ring` was chosen over aws-lc in Phase 1, because it keeps a second C library off the phones. rustls has marked its `ring` provider as deprecated since 0.23.48, so this needs another look before the first release.
 - **Reversibility.** High: only `rove-net` sees it. **Status.** Accepted 2026-12-29.
 
 ## TD-012 Database

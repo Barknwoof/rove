@@ -11,6 +11,21 @@ workspace = true
 [dependencies]
 keyring.workspace = true
 rove-platform.workspace = true
+# Slint without its Qt backend, which would link Qt when the build machine has it, and without the system tray.
+slint = { version = "1.19.1", default-features = false, features = [
+    "accessibility",
+    "backend-winit",
+    "compat-1-2",
+    "renderer-femtovg",
+    "renderer-software",
+    "std",
+] }
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
 
 # Used only to recognise the errors that keyring passes through. Both are already in keyring's own tree, and the major
 # version must match the one keyring uses.

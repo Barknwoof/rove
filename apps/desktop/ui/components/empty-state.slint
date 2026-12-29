@@ -1,0 +1,42 @@
+import { Tokens } from "../tokens.slint";
+import { BodyText, TitleText } from "text.slint";
+
+// Holds the place of the artwork with a blank sleeve, and says what belongs here.
+export component EmptyState {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> body;
+
+    VerticalLayout {
+        spacing: Tokens.spacing-xl;
+        alignment: start;
+
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: Tokens.size-artwork-hero;
+                height: Tokens.size-artwork-hero;
+                border-radius: Tokens.radius-artwork;
+                background: Tokens.surface-raised;
+                Image {
+                    accessible-role: none;
+                    source: root.icon;
+                    width: Tokens.icon-hero;
+                    height: Tokens.icon-hero;
+                    colorize: Tokens.outline-strong;
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: Tokens.spacing-sm;
+            TitleText { text: root.title; }
+            HorizontalLayout {
+                alignment: start;
+                BodyText {
+                    max-width: Tokens.size-reading;
+                    text: root.body;
+                }
+            }
+        }
+    }
+}

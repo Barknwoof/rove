@@ -1,0 +1,36 @@
+import { Tokens } from "../tokens.slint";
+import { Pressable } from "pressable.slint";
+import { LabelText } from "text.slint";
+
+// Opens a web page in the browser.
+export component LinkButton inherits Pressable {
+    in property <string> label;
+    in property <string> url;
+
+    height: Tokens.size-control;
+    min-width: layout.min-width;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.url;
+    accessible-action-default => { root.activated(); }
+
+    activated => { Platform.open-url(root.url); }
+
+    Rectangle {
+        border-radius: Tokens.radius-control;
+        border-width: Tokens.spacing-hairline;
+        border-color: Tokens.outline-strong;
+        background: root.pressed ? Tokens.surface-pressed : root.has-hover ? Tokens.surface-hover : transparent;
+        animate background { duration: Tokens.motion-quick; }
+        layout := HorizontalLayout {
+            padding-left: Tokens.spacing-md;
+            padding-right: Tokens.spacing-md;
+            LabelText {
+                accessible-role: none;
+                text: root.label;
+                color: Tokens.accent;
+            }
+        }
+    }
+}

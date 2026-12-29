@@ -1,0 +1,15 @@
+import { Palette } from "std-widgets.slint";
+
+export enum ThemeChoice { system, light, dark }
+
+// The theme the user chose. `Tokens.dark` follows the palette, so the standard widgets change as well.
+export global Appearance {
+    out property <ThemeChoice> theme: ThemeChoice.system;
+
+    public function choose-theme(choice: ThemeChoice) {
+        root.theme = choice;
+        Palette.color-scheme = choice == ThemeChoice.light ? ColorScheme.light
+            : choice == ThemeChoice.dark ? ColorScheme.dark
+            : ColorScheme.unknown;
+    }
+}

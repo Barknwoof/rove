@@ -1,0 +1,6 @@
+[bindings.kotlin]
+package_name = "app.rove.ffi"
+
+# Not the name of the main class, because Swift cannot tell a module from a type of the same name.
+[bindings.swift]
+module_name = "RoveBindings"

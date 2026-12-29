@@ -1,0 +1,86 @@
+import { Tokens } from "../tokens.slint";
+import { Pressable } from "pressable.slint";
+import { LabelText } from "text.slint";
+
+export struct Choice { label: string, has-swatch: bool, swatch: color }
+
+component ChoiceItem inherits Pressable {
+    in property <Choice> choice;
+    in property <bool> chosen;
+
+    height: Tokens.size-control;
+    min-width: layout.min-width;
+    tab-stop: root.chosen;
+
+    accessible-role: radio-button;
+    accessible-label: root.choice.label;
+    accessible-checkable: true;
+    accessible-checked: root.chosen;
+    accessible-action-default => { root.activated(); }
+
+    Rectangle {
+        border-radius: Tokens.radius-control;
+        border-width: root.chosen ? 2 * Tokens.spacing-hairline : Tokens.spacing-hairline;
+        border-color: root.chosen ? Tokens.accent : Tokens.outline-strong;
+        background: root.pressed ? Tokens.surface-pressed
+            : root.has-hover ? Tokens.surface-hover
+            : Tokens.surface-base;
+        animate background { duration: Tokens.motion-quick; }
+
+        layout := HorizontalLayout {
+            padding-left: Tokens.spacing-md;
+            padding-right: Tokens.spacing-md;
+            spacing: Tokens.spacing-sm;
+            alignment: center;
+
+            if root.choice.has-swatch: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: Tokens.icon-sm;
+                    height: Tokens.icon-sm;
+                    border-radius: Tokens.radius-full;
+                    background: root.choice.swatch;
+                }
+            }
+            LabelText {
+                accessible-role: none;
+                text: root.choice.label;
+                strong: root.chosen;
+            }
+        }
+    }
+}
+
+// Pick one of a few values. The arrow keys move the choice, as in any radio group.
+export component ChoiceGroup {
+    in property <string> label;
+    in property <[Choice]> choices;
+    in property <int> current;
+    callback chosen(index: int);
+    // Where the item that took the focus is in the window.
+    callback item-focused(top: length, height: length);
+
+    private property <int> focus-target: -1;
+
+    accessible-role: radio-group;
+    accessible-label: root.label;
+
+    FlexboxLayout {
+        spacing: Tokens.spacing-sm;
+        alignment: start;
+        for choice[index] in root.choices: ChoiceItem {
+            choice: choice;
+            chosen: index == root.current;
+            wants-focus: index == root.focus-target;
+            activated => { root.chosen(index); }
+            focused => {
+                root.focus-target = -1;
+                root.item-focused(self.absolute-position.y, self.height);
+            }
+            stepped(offset) => {
+                root.focus-target = mod(index + offset, root.choices.length);
+                root.chosen(root.focus-target);
+            }
+        }
+    }
+}

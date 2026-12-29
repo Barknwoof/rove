@@ -1,0 +1,46 @@
+import { Accent, Tokens } from "../tokens.slint";
+import { Appearance, ThemeChoice } from "../appearance.slint";
+import { ChoiceGroup } from "../components/choice-group.slint";
+import { Page } from "../components/page.slint";
+import { BodyText, HeadingText } from "../components/text.slint";
+
+export component SettingsScreen inherits Page {
+    private property <[ThemeChoice]> themes: [ThemeChoice.system, ThemeChoice.light, ThemeChoice.dark];
+
+    title: @tr("Settings");
+
+    BodyText { text: @tr("These choices are not saved yet and last until you close Rove."); }
+
+    VerticalLayout {
+        spacing: Tokens.spacing-md;
+        HeadingText { text: @tr("Theme"); }
+        ChoiceGroup {
+            label: @tr("Theme");
+            choices: [{ label: @tr("System") }, { label: @tr("Light") }, { label: @tr("Dark") }];
+            current: Appearance.theme == ThemeChoice.system ? 0 : Appearance.theme == ThemeChoice.light ? 1 : 2;
+            chosen(index) => { Appearance.choose-theme(root.themes[index]); }
+            item-focused(top, height) => { root.reveal(top, height); }
+        }
+    }
+
+    VerticalLayout {
+        spacing: Tokens.spacing-md;
+        HeadingText { text: @tr("Accent colour"); }
+        ChoiceGroup {
+            label: @tr("Accent colour");
+            // In the order of Tokens.accents, which a test checks.
+            choices: [
+                { label: @tr("Ember"), has-swatch: true, swatch: Tokens.accent-of(Accent.ember) },
+                { label: @tr("Amber"), has-swatch: true, swatch: Tokens.accent-of(Accent.amber) },
+                { label: @tr("Moss"), has-swatch: true, swatch: Tokens.accent-of(Accent.moss) },
+                { label: @tr("Tide"), has-swatch: true, swatch: Tokens.accent-of(Accent.tide) },
+                { label: @tr("Iris"), has-swatch: true, swatch: Tokens.accent-of(Accent.iris) },
+                { label: @tr("Rose"), has-swatch: true, swatch: Tokens.accent-of(Accent.rose) },
+                { label: @tr("Ink"), has-swatch: true, swatch: Tokens.accent-of(Accent.ink) },
+            ];
+            current: Tokens.accent-index;
+            chosen(index) => { Tokens.accent-index = index; }
+            item-focused(top, height) => { root.reveal(top, height); }
+        }
+    }
+}

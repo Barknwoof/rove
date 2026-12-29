@@ -1,0 +1,47 @@
+import { AboutSlint } from "std-widgets.slint";
+import { Tokens } from "../tokens.slint";
+import { LinkButton } from "../components/link-button.slint";
+import { Page } from "../components/page.slint";
+import { BodyText, HeadingText, TitleText } from "../components/text.slint";
+
+export global AppInfo {
+    // Set by the program from the core.
+    in property <string> version;
+}
+
+export component AboutScreen inherits Page {
+    title: @tr("About");
+
+    VerticalLayout {
+        spacing: Tokens.spacing-sm;
+        // The name is not translated.
+        TitleText { text: "Rove"; }
+        BodyText { text: @tr("Version {}", AppInfo.version); }
+        BodyText { text: @tr("A music player for your own library. This is an early test version."); }
+    }
+
+    VerticalLayout {
+        spacing: Tokens.spacing-md;
+        HeadingText { text: @tr("Icons"); }
+        BodyText { text: @tr("Lucide, ISC licence. Some icons come from Feather, MIT licence."); }
+    }
+
+    // The royalty-free Slint licence requires this widget here, reachable from the top-level navigation.
+    // Do not remove it (docs/LICENSING.md section 4).
+    VerticalLayout {
+        spacing: Tokens.spacing-md;
+        HeadingText { text: @tr("Interface toolkit"); }
+        HorizontalLayout {
+            alignment: start;
+            AboutSlint { width: self.min-width; height: self.min-height; }
+        }
+        HorizontalLayout {
+            alignment: start;
+            LinkButton {
+                label: @tr("Open the Slint website");
+                url: "https://slint.dev";
+                focused => { root.reveal(self.absolute-position.y, self.height); }
+            }
+        }
+    }
+}

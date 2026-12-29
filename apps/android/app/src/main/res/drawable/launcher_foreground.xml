@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Provisional and original: a blank sleeve with a record coming out of it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#F2F4F5"
+        android:pathData="M32,38h32v32h-32z" />
+    <path
+        android:fillColor="#F48B6A"
+        android:pathData="M67,40a14,14 0 0,1 0,28z" />
+</vector>

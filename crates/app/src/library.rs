@@ -1,0 +1,56 @@
+//! Changing the catalogue, and telling the client that it changed.
+
+use rove_db::repo::{catalogue, revision, sync_state};
+use rove_db::{DbError, WriteTx};
+use rove_types::{Item, RoveError, SourceId};
+
+use crate::events::{Event, LibraryChange};
+use crate::session::Rove;
+
+/// The sync scope of a source's tracks, albums and artists.
+const CATALOGUE: &str = "catalogue";
+
+impl Rove {
+    /// Stores items as `source` described them, all or none.
+    ///
+    /// Give artists before albums and albums before tracks. This only adds and updates. The items
+    /// are not matched with those of other sources by title, which is the job of `rove-library`.
+    pub fn store_items(&self, source: &SourceId, items: Vec<Item>) -> Result<(), RoveError> {
+        let source = source.clone();
+        self.write_library(move |tx| {
+            let state = sync_state::get(tx, &source, CATALOGUE)?;
+            let generation = state.map_or(0, |state| state.generation);
+            catalogue::batch(tx, &source, generation, |batch| {
+                for item in &items {
+                    match item {
+                        Item::Artist(artist) => batch.artist(artist, "")?,
+                        Item::Album(album) => batch.album(album, "")?,
+                        Item::Track(track) => batch.track(track, "")?,
+                    };
+                }
+                Ok(())
+            })
+        })
+    }
+
+    /// Every write that can move a list goes through here. After the commit it announces the kinds
+    /// whose revision rose.
+    pub(crate) fn write_library<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&WriteTx<'_>) -> Result<T, DbError> + Send + 'static,
+    ) -> Result<T, RoveError> {
+        let (result, change) = self.db.write(move |tx| {
+            let before = revision::get(tx)?;
+            let result = job(tx)?;
+            let after = revision::get(tx)?;
+            let change = LibraryChange {
+                tracks: before.tracks != after.tracks,
+                albums: before.albums != after.albums,
+                artists: before.artists != after.artists,
+            };
+            Ok((result, change))
+        })?;
+        self.events.send(Event::Library(change));
+        Ok(result)
+    }
+}

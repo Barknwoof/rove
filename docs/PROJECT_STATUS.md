@@ -7,9 +7,9 @@ Cap: three implementing at once. See MODULE_OWNERSHIP.md.
 
 | Wave | Agents | State |
 |---|---|---|
-| 1 | 1 Architect, 5 Platform and QA | Starting |
-| 2 | 1 Architect, 4 Providers, 3 UI | Waiting for wave 1 |
-| 3 | 5 (S1), 3 (S2), 1 | Waiting for wave 2 |
+| 1 | 1 Architect, 5 Platform and QA | Done: types, provider contract, database, platform traits, desktop keystore, CI |
+| 2 | 1 Architect, 4 Providers, 3 UI | Done: networking, app layer, FFI, tokens, desktop and Android shells |
+| 3 | 5 Platform and QA, 3 UI | Active: test kit, iOS shell, phone keystores, S1, S2 |
 
 ## Settled by the owner
 - Go-ahead for the recommended proposal: new codebase, shared Rust core, native clients (TD-001 to TD-022).
@@ -24,4 +24,4 @@ Cap: three implementing at once. See MODULE_OWNERSHIP.md.
 | Trademark check on the name "Rove" | Check before a public release | Phase 9 |
 
 ## Phase 1 exit tests
-Tracked in DEVELOPMENT_ROADMAP.md. None run yet.
+Tracked in DEVELOPMENT_ROADMAP.md. Not all met. Android, iOS, Windows and macOS builds are unproven until CI has run.
