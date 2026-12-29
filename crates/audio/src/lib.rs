@@ -3,12 +3,16 @@
 //! So far it holds decoding (TD-007: FLAC through stock Symphonia), gapless joins and the play queue.
 
 mod decode;
+mod dither;
 mod gapless;
 mod output;
 mod queue;
+mod resample;
 
 pub use decode::{DecodeError, Decoder, StreamInfo};
+pub use dither::Dither;
 pub use gapless::{Sequence, Step};
 pub use output::{OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, Render};
 pub use queue::{Entry, EntryId, Queue, Repeat};
+pub use resample::{ResampleError, Resampler};
 pub use symphonia::core::io::MediaSource;

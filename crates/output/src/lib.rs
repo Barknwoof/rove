@@ -1,13 +1,13 @@
 //! Desktop sound output through cpal, in shared mode, on the default device (TD-008).
 //!
-//! There is no resampling yet: a device that does not take a file's sample rate refuses it.
+//! A device that does not take a file's sample rate refuses it here, and the player then resamples.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, SampleFormat, SupportedStreamConfig};
-use rove_audio::{OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, Render};
+use rove_audio::{Dither, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, Render};
 
 /// Samples converted at a time for a device that only takes 16 bits.
 const SCRATCH: usize = 1024;
@@ -52,6 +52,11 @@ fn config(device: &cpal::Device, format: PcmFormat) -> Option<SupportedStreamCon
 }
 
 impl OutputBackend for DesktopOutput {
+    fn preferred_rate(&self) -> Option<u32> {
+        let device = cpal::default_host().default_output_device()?;
+        Some(device.default_output_config().ok()?.sample_rate())
+    }
+
     fn open(
         &mut self,
         want: PcmFormat,
@@ -117,19 +122,21 @@ impl OutputBackend for DesktopOutput {
             ),
             SampleFormat::I16 => device.build_output_stream(
                 shape,
-                move |out: &mut [i16], _| {
-                    let mut scratch = [0; SCRATCH];
-                    let channels = usize::from(want.channels);
-                    let step = SCRATCH / channels * channels * if spread { 2 } else { 1 };
-                    for part in out.chunks_mut(step) {
-                        let count = if spread { part.len() / 2 } else { part.len() };
-                        render.render(PcmMut::I32(&mut scratch[..count]));
-                        // Without dither, which arrives with the rest of the processing.
-                        for (to, from) in part.iter_mut().zip(&scratch[..count]) {
-                            *to = (from >> 16) as i16;
-                        }
-                        if spread {
-                            spread_mono(part);
+                {
+                    let mut dither = Dither::default();
+                    move |out: &mut [i16], _| {
+                        let mut scratch = [0; SCRATCH];
+                        let channels = usize::from(want.channels);
+                        let step = SCRATCH / channels * channels * if spread { 2 } else { 1 };
+                        for part in out.chunks_mut(step) {
+                            let count = if spread { part.len() / 2 } else { part.len() };
+                            render.render(PcmMut::I32(&mut scratch[..count]));
+                            for (to, from) in part.iter_mut().zip(&scratch[..count]) {
+                                *to = dither.to_i16(*from);
+                            }
+                            if spread {
+                                spread_mono(part);
+                            }
                         }
                     }
                 },

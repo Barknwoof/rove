@@ -1,7 +1,7 @@
 //! The path to the device: a ring of samples, written by the player and read on the real-time thread.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use rove_audio::{PcmMut, Render};
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -27,10 +27,12 @@ pub(crate) struct Feed {
 
 impl Feed {
     /// Makes a ring that holds `capacity` samples, and the end that the device reads.
-    pub fn new(capacity: usize, channels: u16) -> (Self, Box<dyn Render>) {
+    pub fn new(capacity: usize, channels: u16, volume: Arc<AtomicU32>) -> (Self, Box<dyn Render>) {
         let (producer, consumer) = RingBuffer::new(capacity);
         let counters = Arc::new(Counters::default());
         let reader = Reader {
+            gain: f32::from_bits(volume.load(Ordering::Relaxed)),
+            volume,
             consumer,
             counters: Arc::clone(&counters),
             channels: usize::from(channels.max(1)),
@@ -66,6 +68,10 @@ struct Reader {
     consumer: Consumer<i32>,
     counters: Arc<Counters>,
     channels: usize,
+    /// The volume asked for, as the bits of an `f32` between 0 and 1.
+    volume: Arc<AtomicU32>,
+    /// The volume of the last sample written.
+    gain: f32,
 }
 
 impl Reader {
@@ -86,6 +92,7 @@ impl Reader {
 
     /// Moves whole frames into `out` and fills the rest with silence.
     fn fill<S: Copy + Default>(&mut self, out: &mut [S], convert: fn(i32) -> S) -> usize {
+        let target = f32::from_bits(self.volume.load(Ordering::Relaxed));
         self.skip_stale();
         let ready = self.consumer.slots().min(out.len());
         let count = ready - ready % self.channels;
@@ -93,9 +100,21 @@ impl Reader {
             && let Ok(chunk) = self.consumer.read_chunk(count)
         {
             let (first, second) = chunk.as_slices();
-            for (to, from) in out.iter_mut().zip(first.iter().chain(second)) {
-                *to = convert(*from);
+            let samples = out.iter_mut().zip(first.iter().chain(second));
+            if self.gain == 1.0 && target == 1.0 {
+                // At full volume the samples reach the device untouched.
+                for (to, from) in samples {
+                    *to = convert(*from);
+                }
+            } else {
+                // A change is spread over the buffer, because a step would click.
+                let step = (target - self.gain) / count as f32;
+                for (at, (to, from)) in samples.enumerate() {
+                    let gain = self.gain + step * (at + 1) as f32;
+                    *to = convert((f64::from(*from) * f64::from(gain)).round() as i32);
+                }
             }
+            self.gain = target;
             chunk.commit_all();
             self.counters
                 .consumed

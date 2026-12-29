@@ -38,6 +38,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Event::Failed(entry, error) => println!("cannot play {}: {error}", name(entry)),
             Event::OutputFailed(error) => return Err(error.into()),
             Event::DeviceLost => return Err("the sound device has gone".into()),
+            Event::Resampling { from_hz, to_hz } => {
+                println!("resampling {from_hz} Hz to {to_hz} Hz");
+            }
             Event::Ended => break,
             Event::Paused | Event::Resumed | Event::Stopped => {}
         }
