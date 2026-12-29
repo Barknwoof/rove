@@ -33,4 +33,4 @@ Run on 2026-12-29 at commit 79bd78d, where all 12 CI jobs passed. Four are met, 
 | Migration 0001 applies, rolls back, refuses a newer version | Met | `rove-db` tests |
 | No canary secret in logs, errors or database | Met | `rove-app`, `rove-ffi`, `rove-net` tests |
 | Keystore round trip on Windows, macOS, Linux, Android emulator | Met | CI keystore jobs and the Android 14 and Android 8 emulator steps |
-| S1 and S2 answered and accepted by the owner | Open | S1 is provisional (spikes/S1-uniffi.md): Swift pages miss the budget on a simulator, Kotlin numbers are not recorded yet. S2 is conditional: scrolling passes, Orca reports wrong list sizes, NVDA and VoiceOver are not tested. The owner has accepted neither |
+| S1 and S2 answered and accepted by the owner | Open | S1 is provisional (spikes/S1-uniffi.md): Swift pages miss the budget on a simulator, Kotlin numbers are not recorded yet. S2 is conditional: scrolling passes, Orca reports wrong list sizes, NVDA and VoiceOver are not tested. The owner accepted S1 on 2026-12-29 (re-measure on real phones) and has not accepted S2 |

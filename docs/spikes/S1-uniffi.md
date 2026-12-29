@@ -1,6 +1,6 @@
 # S1: cost of stock UniFFI 0.33 for pages and events
 
-**Verdict: provisional. S1 is not closed.** Swift is measured on an iPhone simulator only, and Kotlin has no recorded
+**Verdict: provisional, accepted by the owner on 2026-12-29:** keep the current design and measure again on real phones. Swift is measured on an iPhone simulator only, and Kotlin has no recorded
 numbers. An empty call costs almost nothing, but 200-row pages in Swift missed the budget in three of four views.
 
 ## Question (TD-006)
