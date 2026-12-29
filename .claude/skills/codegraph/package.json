@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Pins the CodeGraph CLI used by agents. Not part of Rove.",
+  "dependencies": {
+    "@colbymchenry/codegraph": "1.6.7"
+  }
+}
