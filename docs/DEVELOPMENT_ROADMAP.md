@@ -22,7 +22,6 @@ Status: **Accepted 2026-12-29**. The ten phases and their order are the owner's 
 | S2 | 1 | Does stock Slint work with NVDA, VoiceOver and Orca, and scroll 20,000 rows smoothly? | 3 |
 | S3 | 2 | Does stock Symphonia decode every FLAC shape exactly, 32-bit stereo included, and does `opus-rs` pass the official vectors? | 2 |
 | S4 | 2 | On Android, how do `AudioTrack` and AAudio compare in dropouts, screen-off battery use and route changes? | 2 |
-| S5 | 2 | Which files from Nori or Sonora are worth importing, compared with writing them? Report only, no import. | 2 |
 | S6 | 3 | On a real iPhone, does a sideloaded build keep playing in the background and keep its Keychain entry? | 5 |
 | S7 | 5 | Do local similarity picks look right on the owner's real library? | 4 |
 
@@ -59,7 +58,7 @@ S1, S4 and S6 bring phone evidence forward. They do not start the Android or iOS
 
 | Agent | Tasks |
 |---|---|
-| 2 | `rove-audio` (decode, gapless, resampling, volume, queue order with repeat and shuffle, signal path), `rove-engine`, shared output on three desktop systems, S3, S4, S5 |
+| 2 | `rove-audio` (decode, gapless, resampling, volume, queue order with repeat and shuffle, signal path), `rove-engine`, shared output on three desktop systems, S3, S4 |
 | 4 | `rove-local`: scan, tags, watch. `rove-library`: identity matching and catalogue writes. `rove-intel` recorder: play facts from the first play, so Phase 5 has data |
 | 3 | Desktop screens in basic form: Library, Albums, Artists, Songs, Now Playing, Queue |
 | 1 | Player commands and events in `rove-app`, paging, queue persistence |
@@ -75,7 +74,7 @@ S1, S4 and S6 bring phone evidence forward. They do not start the Android or iOS
 - [ ] Closing and reopening restores queue, track and position.
 - [ ] MP3, AAC-LC, ALAC, WAV, Vorbis and Opus samples play.
 - [ ] A 20,000-file library scans, lists and scrolls within budget, or the miss is recorded.
-- [ ] S3, S4 and S5 are reported. The owner decides whether any import may happen.
+- [ ] S3 and S4 are reported.
 
 ## Phase 3: Navidrome and OpenSubsonic. Complexity XL
 **Why XL:** sync, offline, pending writes and streaming recovery interact, and Android becomes a real player here.
@@ -170,7 +169,7 @@ S1, S4 and S6 bring phone evidence forward. They do not start the Android or iOS
 | 5 | Android Auto, battery work, Flatpak, AppImage, deb and rpm trials, iOS session, background audio, Keychain, IPA build |
 | 2 | WASAPI exclusive, hog mode, ALSA `hw`, Android 14 USB bit-perfect, iOS render path |
 | 3 | SwiftUI client, tablet and wide layouts |
-| 1 | Swift side of the FFI, import reviews |
+| 1 | Swift side of the FFI |
 
 **Waves:** (2, 5, 3) for Android and desktop, then (3, 5, 1) for iOS, with 2 replacing 1 for the render path.
 **Exit tests:**
@@ -200,7 +199,7 @@ S1, S4 and S6 bring phone evidence forward. They do not start the Android or iOS
 
 ## Phase 9: Release. Complexity L
 **Why L:** five packaging systems, signing, updates and legal duties.
-**Depends on:** all earlier phases, and the lawyer's answers from LICENSING.md section 8.
+**Depends on:** all earlier phases, and a chosen licence, and the questions in LICENSING.md section 10.
 
 | Agent | Tasks |
 |---|---|
@@ -225,7 +224,7 @@ Ranked by likelihood and impact together.
 | 3 | Slint fails on accessibility or large lists without a fork | Medium | High | S2; stock backend; owner decision before Phase 4 | Phase 1 |
 | 4 | Audio defects on real devices that CI cannot see | High | Medium | Virtual device tests, a device checklist, few outputs at first | Phase 2 |
 | 5 | No access to test hardware: iPhone, Mac, DACs, Android phones | Medium | High | Owner confirms devices now; untested features are labelled or cut | Phase 2 |
-| 6 | Copied code decides the licence by accident | Medium | High | Import gate, provenance records, owner approval | Phase 2 |
+| 6 | Copied or copyleft code closes the App Store | Low | High | Independence rules, `cargo-deny`, no GPL family licences | Phase 1 |
 | 7 | Identity matching merges different recordings | Medium | High | MBID first, duration check, recorded and undoable merges, generated tests | Phase 2 |
 | 8 | Android battery use without DSP offload | Medium | Medium | S4, large buffers, budget; ExoPlayer as fallback | Phase 2 |
 | 9 | iOS background audio or Keychain fails when sideloaded | Medium | Medium | S6 on a real device | Phase 3 |

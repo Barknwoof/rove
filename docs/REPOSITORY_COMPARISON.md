@@ -208,7 +208,7 @@ Several lyrics sources are unofficial endpoints. LRCLIB is the clean default.
 
 ## 11. Feature matrix
 
-Classification uses exactly the five labels asked for. "Reuse directly" is limited to third-party permissive or MPL components, since both repos are copyleft; see LICENSE_FACTS.md. Classification of copyleft code as "Adapt" assumes Rove picks a compatible licence.
+Updated 2026-12-29 after the owner required App Store readiness: nothing is taken from Nori or Sonora code. "Reuse directly" means third-party permissive or MPL components.
 
 | Feature | Nori | Sonora | Gap for Rove | Classification | Note |
 |---|---|---|---|---|---|
@@ -218,12 +218,12 @@ Classification uses exactly the five labels asked for. "Reuse directly" is limit
 | DSD, APE, WavPack | No | Not DSD; others not verified | Open in both | Not required | FLAC is the priority |
 | Gapless | Yes | Yes | None | Reimplement independently | Test against virtual output |
 | Crossfade | Yes, plus AutoMix | No | Simple crossfade only | Reimplement independently | AutoMix is out of scope |
-| Queue (undo, sources, persistence) | Yes | Yes | None | Adapt with attribution | Nori: identify entries by index, not id |
+| Queue (undo, sources, persistence) | Yes | Yes | None | Reimplement independently | Nori: identify entries by index, not id |
 | EQ | Graphic, parametric, AutoEQ | Parametric, APO import | None | Reimplement independently | Standard filter maths |
-| Output device selection | Yes, per-output profiles | Yes | None | Adapt with attribution | |
-| Exclusive or bit-perfect | Android 14+ USB only | Windows, macOS, Linux | All four in one app | Adapt with attribution | Sonora `output_*` and Nori `dac.rs` as models |
+| Output device selection | Yes, per-output profiles | Yes | None | Reimplement independently | |
+| Exclusive or bit-perfect | Android 14+ USB only | Windows, macOS, Linux | All four in one app | Reimplement independently | From OS documentation |
 | Subsonic and OpenSubsonic | Broad | Good | Extension negotiation, index queue | Reimplement independently | Main provider, own the contract |
-| Multi-server | Profiles and merged groups | Several accounts | None | Adapt with attribution | Source-qualified keys from day one |
+| Multi-server | Profiles and merged groups | Several accounts | None | Reimplement independently | Source-qualified keys from day one |
 | Downloads and offline | Yes | Yes | None | Reimplement independently | |
 | Smart playlists | Local | Server | Album rules, richer fields | Reimplement independently | Not unique; extend it |
 | Stats | Local | No | Windowed trends, merge across devices | Reimplement independently | |
@@ -243,19 +243,19 @@ Classification uses exactly the five labels asked for. "Reuse directly" is limit
 | SoundCloud | Plugin, separate repo | Yes | Playback | Not required | Web client identity |
 | Jellyfin | No | Yes | Provider | Reimplement independently | Second provider after Subsonic; official API |
 | Plex | No | Yes | Provider | Investigate further | |
-| Android Auto | Yes, plus Automotive | App repo not seen | None | Adapt with attribution | media3 `MediaLibraryService` |
+| Android Auto | Yes, plus Automotive | App repo not seen | None | Reimplement independently | media3 `MediaLibraryService` |
 | Tray | Yes | Yes | None | Reimplement independently | |
 | MPRIS | Yes (zbus) | Yes (`mpris-server`) | None | Reuse directly where legally permissible | Use the crate |
 | Media keys, SMTC, Now Playing | Yes | Yes (`souvlaki`) | None | Reuse directly where legally permissible | Use the crate |
 | Auto-update | GitHub check, verified packages | Self-update | None | Reimplement independently | Off in store and distro builds |
-| .deb | Yes | Not found | None | Adapt with attribution | |
+| .deb | Yes | Not found | None | Reimplement independently | |
 | .rpm | Not found | Not found | Open in both | Reimplement independently | |
-| AppImage | Yes | Yes | None | Adapt with attribution | |
-| Flatpak | Yes | Yes | None | Adapt with attribution | |
+| AppImage | Yes | Yes | None | Reimplement independently | |
+| Flatpak | Yes | Yes | None | Reimplement independently | |
 | Snap | Not found | Yes | Low value | Not required | |
-| AUR | Not found | Yes | Cheap | Adapt with attribution | |
+| AUR | Not found | Yes | Cheap | Reimplement independently | |
 | Nix | Yes | Yes | Optional | Not required | |
-| iOS background audio | Built, simulator only | App repo not seen | Proof on a real device | Adapt with attribution | First iOS spike |
+| iOS background audio | Built, simulator only | App repo not seen | Proof on a real device | Reimplement independently | First iOS spike |
 | Accessibility | Labels exist; weak on desktop | Enforced and tested | Desktop Slint | Reimplement independently | See risks |
 | i18n | 5 languages | 21 languages | None | Reimplement independently | Core returns enums, clients word them |
 

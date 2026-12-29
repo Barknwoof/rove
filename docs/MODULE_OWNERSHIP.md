@@ -36,7 +36,7 @@ Status: **Accepted 2026-12-29**. Every path has one owner. The most specific pat
 | `design/tokens.json`, `apps/desktop/ui/tokens.slint` | Agent 3 | Ask for a role, not for a colour |
 | Test fixtures and mock server | Agent 5 | Send samples that are free to distribute |
 | `justfile`, version numbers | Agent 5 | Ask |
-| `LICENSE`, `NOTICE`, `docs/provenance/`, all project documents | Agent 1 | Send facts in the handoff report |
+| `NOTICE`, all project documents | Agent 1 | Send facts in the handoff report |
 
 ## Changing an interface
 1. The requester writes: the interface, the problem, the smallest change that solves it, who is affected, and whether old callers still compile.
@@ -47,7 +47,7 @@ Status: **Accepted 2026-12-29**. Every path has one owner. The most specific pat
 ## Review
 - Every change needs one reviewer who did not write it. Agents do not approve their own work.
 - Agent 5 reviews anything that handles secrets, certificates or untrusted input. Agent 2 reviews any code on the audio callback path.
-- First import of third-party copyleft code: the project owner approves. Later ones: Agent 1.
+- No code from Nori or Sonora, and no GPL family dependency. See LICENSING.md section 3.
 
 ## Handoff report
 Saved as `docs/handoffs/phase-N-agent-M.md`, one page at most.
@@ -59,7 +59,7 @@ Not done, and why:
 Interfaces changed or requested:
 Tests added, exact commands run, results:
 Not tested, including devices not available:
-Third-party code read, adapted or added, with licences:
+Independence rules followed; third-party code read or added, with licences:
 Measurements against budgets:
 Known problems and risks:
 What the next agent needs to know first:

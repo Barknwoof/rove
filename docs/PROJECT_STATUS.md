@@ -13,14 +13,14 @@ Cap: three implementing at once. See MODULE_OWNERSHIP.md.
 
 ## Settled by the owner
 - Go-ahead for the recommended proposal: new codebase, shared Rust core, native clients (TD-001 to TD-022).
+- An App Store release stays possible: no code from Nori or Sonora and no GPL family dependency (TD-001, TD-003).
 - Public repository, `AGENTS.md` as the policy for every agent.
 - Test devices for every target platform are available.
 
 ## Still open for the owner
 | Decision | Recommendation | Needed by |
 |---|---|---|
-| Licence (TD-002) | AGPL-3.0-or-later. Choose a permissive licence instead if an App Store or closed release may ever matter | Before the first import from Nori or Sonora |
-| First import from Nori or Sonora (TD-003) | Decide after spike S5 | End of Phase 2 |
+| Rove's own licence (TD-002), skipped for now | MIT OR Apache-2.0 | Before others contribute or a public release |
 | Trademark check on the name "Rove" | Check before a public release | Phase 9 |
 
 ## Phase 1 exit tests

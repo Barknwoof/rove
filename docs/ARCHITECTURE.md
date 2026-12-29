@@ -13,7 +13,9 @@ Status: **Accepted 2026-12-29**, changed only through a decision record. Choices
 5. OpenSubsonic negotiated by advertised extensions, never by server name or version.
 6. Exclusive desktop output together with an OpenSubsonic library, and an honest signal-path report.
 
-**Non-goals for v1:** streaming services, plugins, listening parties, DLNA or Chromecast, automatic beat-matched mixing, DSD, a web client, a Rove server, tag writing, App Store distribution.
+**Non-goals for v1:** streaming services, plugins, listening parties, DLNA or Chromecast, automatic beat-matched mixing, DSD, a web client, a Rove server, tag writing.
+
+**Constraint:** every choice keeps an Apple App Store release possible: no copied or copyleft code, public APIs only (LICENSING.md).
 
 ## 2. Layers and the dependency rule
 ```mermaid
@@ -72,12 +74,11 @@ Sixteen, plus the desktop binary. A seventeenth, `rove-jellyfin`, arrives in Pha
 ```text
 rove/
   Cargo.toml  Cargo.lock  rust-toolchain.toml  deny.toml  justfile
-  LICENSE  LICENSES/  NOTICE  README.md  CONTRIBUTING.md  SECURITY.md
+  README.md  AGENTS.md  SECURITY.md  NOTICE (generated)
   .github/workflows/            ci.yml android.yml ios.yml desktop.yml release.yml
   docs/
     the six Phase 0 documents and the three research files
     architecture/deps.toml      allowed crate edges, read by CI
-    provenance/                 one record per adapted file (LICENSING.md section 4)
     handoffs/                   agent handoff reports
   crates/
     types/src/        ids.rs records.rs error.rs secret.rs config.rs

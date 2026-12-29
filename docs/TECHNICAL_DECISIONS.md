@@ -1,11 +1,11 @@
 # Rove technical decisions
 
-This file serves as Rove's DECISIONS.md. The owner gave the go-ahead for the recommended proposal on 2026-12-29. The licence (TD-002) can still change until the first third-party copyleft file is imported. Later changes add a new record that names the one it replaces. Version numbers were read from the crates.io index on 2026-12-29. Statements about how well something will work are expectations until a spike or test confirms them.
+This file serves as Rove's DECISIONS.md. The owner gave the go-ahead on 2026-12-29 and required that Rove stays ready for an App Store release, which settled TD-001 and TD-003. The licence itself (TD-002) is undecided. Later changes add a new record that names the one it replaces. Version numbers were read from the crates.io index on 2026-12-29. Statements about how well something will work are expectations until a spike or test confirms them.
 
 ## TD-001 Strategy: fork, new code with imports, or permissive new code
 **Context.** Nori covers most of the brief on the same stack, including device-side smart playlists. It has about 509k lines under `crates/`, 190k vendored lines and very fast releases.
 
-| | A. Fork Nori, trim, extend | B. New AGPL code, selected imports | C. New permissive code, ideas only |
+| | A. Fork Nori, trim, extend | B. New AGPL code, selected imports | C. New code, ideas only |
 |---|---|---|---|
 | Licence result | AGPL-3.0-or-later, fixed on day one | AGPL-3.0-or-later; fixed at first import | Owner's choice; GPLv3 for a desktop binary with GPL Slint |
 | Time to a usable player | Shortest by far: one exists | Longer: Phases 1 to 3 | Same as B until Phase 7, then longer for exclusive output |
@@ -22,22 +22,22 @@ This file serves as Rove's DECISIONS.md. The owner gave the go-ahead for the rec
 - So the code saved by imports is modest, perhaps a few thousand lines of hard-won device handling [inferred]. The rest of B's value is freedom to study both projects closely with no clean-room burden.
 
 **When another answer is better.** If the owner mainly wants a good player soon, use Nori or contribute the missing features to it: that is less work than any option here. If App Store release or a closed product may ever matter, choose C. If neither applies, choose B.
-**Proposal.** B, with imports by file and never by crate, and with **no import before the owner approves the first one**. Until then a move to C stays possible.
-**Consequences.** Slower first player than A; a clean schema and boundaries; agents must log what they adapted. **Reversibility.** High until the first import, low after it. **Status.** Accepted 2026-12-29.
+**Decision.** C. The owner requires App Store readiness, and B would close it at the first import. Ideas and published facts only, under the independence rules in LICENSING.md section 3. The analysis above is kept as the reason B was considered.
+**Consequences.** Everything is written by us, including exclusive audio output. Clean schema and boundaries. **Reversibility.** High. **Status.** Accepted 2026-12-29.
 
 ## TD-002 Licence of Rove
-- **Context.** Follows from TD-001. Slint's GPL option, Nori and Sonora all fit an AGPLv3 combination. Details: LICENSING.md.
-- **Options.** AGPL-3.0-or-later; GPL-3.0-or-later (could take Sonora code, but Nori code would still bring AGPL terms); MIT OR Apache-2.0.
-- **Proposal.** AGPL-3.0-or-later for all of Rove's own code, with SPDX headers.
-- **Consequences.** No closed derivative. App Store and proprietary SDKs are effectively out once others' code is in.
-- **Reversibility.** Low after the first import or outside contribution. **Status.** Accepted 2026-12-29.
+- **Context.** Follows from TD-001. App Store distribution must stay possible.
+- **Options.** MIT OR Apache-2.0; MPL-2.0; AGPL-3.0-or-later.
+- **Decision.** Undecided. The owner skipped licensing for now, because Rove is a personal test project. No licence file is added. Suggested later: MIT OR Apache-2.0. Slint is used under its Royalty-free License 2.0, not the GPL.
+- **Consequences.** Every option stays open, the App Store included. Others get no rights to the code yet. The About screen must show Slint's attribution. GPL family dependencies are denied.
+- **Reversibility.** High while the owner holds all the code. **Status.** Deferred by the owner 2026-12-29.
 
-## TD-003 Import gate
-- **Context.** One pasted file can decide the licence for good.
-- **Options.** Free adaptation; gate per file; no adaptation.
-- **Proposal.** Gate per file with provenance records. Spike S5 in Phase 2 judges the first candidates. Nothing that depends on Sonora's `lyrics` crate, because of GPL-3.0-only `kakasi`. No brand assets or model weights.
-- **Consequences.** Small overhead per import. A clean record for users and lawyers.
-- **Reversibility.** The rule is easy to change; an import is not. **Status.** Accepted 2026-12-29.
+## TD-003 No code from Nori or Sonora
+- **Context.** One pasted copyleft file would close the App Store.
+- **Options.** Free adaptation; gate per file; none.
+- **Decision.** None. Implementing agents do not open either code base. Spike S5 is dropped.
+- **Consequences.** More to write, mainly in Phase 7 audio output. A clean licence record.
+- **Reversibility.** The rule can be relaxed; an import cannot be undone cheaply. **Status.** Accepted 2026-12-29.
 
 ## TD-004 UI toolkits
 - **Context.** The owner prefers Compose, Slint and SwiftUI. Three UIs mean every screen is built up to three times.
@@ -70,7 +70,7 @@ This file serves as Rove's DECISIONS.md. The owner gave the go-ahead for the rec
 ## TD-008 Desktop output
 - **Context.** cpal 0.18.2 has no exclusive WASAPI in its changelog. Exclusive output is a differentiator but not a first-release priority.
 - **Options.** cpal only; own backends for everything; cpal for shared plus small exclusive backends.
-- **Proposal.** The third. Shared in Phase 2; WASAPI exclusive, hog mode and ALSA `hw` in Phase 7, adapted from Sonora if S5 and the owner approve, otherwise written from the OS documentation. The output trait and signal path exist from Phase 2.
+- **Proposal.** The third. Shared in Phase 2; WASAPI exclusive, hog mode and ALSA `hw` in Phase 7, written from the operating system documentation. The output trait and signal path exist from Phase 2.
 - **Consequences.** cpal's current README lists macOS 14.2 as its minimum for CoreAudio, which would become Rove's minimum. Hardware is needed to test.
 - **Reversibility.** High. **Status.** Accepted 2026-12-29.
 
