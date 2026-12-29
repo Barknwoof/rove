@@ -11,6 +11,11 @@ final class ShellTests: XCTestCase {
         if !about.exists {
             // On an iPhone the sections are one level up.
             app.navigationBars.buttons.firstMatch.tap()
+            // A slow simulator can lose the tap.
+            if !about.waitForExistence(timeout: 10) {
+                app.navigationBars.buttons.firstMatch.tap()
+                XCTAssertTrue(about.waitForExistence(timeout: 10))
+            }
         }
         for _ in 0..<5 where !about.isHittable { app.swipeUp() }
         about.tap()
