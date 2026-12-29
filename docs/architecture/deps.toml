@@ -1,0 +1,12 @@
+# The only internal edges allowed (ARCHITECTURE.md section 3). Read by crates/testkit/tests/dependency_rules.rs.
+# Dev-dependencies on rove-testkit are allowed everywhere and are not listed.
+[allowed]
+rove-types = []
+rove-platform = ["rove-types"]
+rove-provider = ["rove-types"]
+rove-db = ["rove-types"]
+rove-net = ["rove-types"]
+rove-app = ["rove-types", "rove-platform", "rove-provider", "rove-db", "rove-net"]
+rove-ffi = ["rove-types", "rove-platform", "rove-app"]
+rove-testkit = ["rove-types", "rove-platform", "rove-provider", "rove-net"]
+rove-desktop = ["rove-types", "rove-platform", "rove-app"]
