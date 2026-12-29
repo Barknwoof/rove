@@ -27,10 +27,6 @@ tracing.workspace = true
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std"] }
 
-[features]
-# Prints how long each frame took, for spike S2 (docs/spikes/S2-slint.md). Never in a release.
-frame-times = []
-
 [build-dependencies]
 slint-build = "1.19.1"
 

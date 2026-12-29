@@ -137,18 +137,20 @@ mod tests {
 
     #[test]
     fn each_system_has_its_own_folders() {
+        // Only an absolute XDG path counts, and what is absolute depends on the computer running the test.
+        let fast = if cfg!(windows) { r"C:\fast" } else { "/fast" };
         let linux = locate(
             System::Linux,
             &[
                 ("HOME", "/h"),
-                ("XDG_CACHE_HOME", "/fast"),
+                ("XDG_CACHE_HOME", fast),
                 ("XDG_STATE_HOME", "relative"),
             ],
         )
         .unwrap();
         assert_eq!(linux.data, Path::new("/h/.local/share/rove"));
         assert_eq!(linux.downloads, Path::new("/h/.local/share/rove/downloads"));
-        assert_eq!(linux.cache, Path::new("/fast/rove"));
+        assert_eq!(linux.cache, Path::new(fast).join("rove"));
         assert_eq!(linux.logs, Path::new("/h/.local/state/rove/logs"));
 
         let mac = locate(System::Mac, &[("HOME", "/Users/h")]).unwrap();

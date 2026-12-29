@@ -14,7 +14,12 @@ val roveFfi: File = rootProject.file(
 
 android {
     namespace = "app.rove.platform"
-    compileSdk = 37
+    // Compose 1.13 needs the 37.1 minor release.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         minSdk = 26

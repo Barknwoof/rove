@@ -9,7 +9,7 @@ Cap: three implementing at once. See MODULE_OWNERSHIP.md.
 |---|---|---|
 | 1 | 1 Architect, 5 Platform and QA | Done: types, provider contract, database, platform traits, desktop keystore, CI |
 | 2 | 1 Architect, 4 Providers, 3 UI | Done: networking, app layer, FFI, tokens, desktop and Android shells |
-| 3 | 5 Platform and QA, 3 UI | Done: test kit, iOS shell, phone keystores, desktop connected to the core. Active: S2 |
+| 3 | 5 Platform and QA, 3 UI | Done: test kit, iOS shell, phone keystores, desktop connected to the core. S2: conditional, see spikes/S2-slint.md |
 
 ## Settled by the owner
 - Go-ahead for the recommended proposal: new codebase, shared Rust core, native clients (TD-001 to TD-022).
@@ -24,4 +24,4 @@ Cap: three implementing at once. See MODULE_OWNERSHIP.md.
 | Trademark check on the name "Rove" | Check before a public release | Phase 9 |
 
 ## Phase 1 exit tests
-Tracked in DEVELOPMENT_ROADMAP.md. Not all met. The first batch passed CI on Linux, Windows and macOS. The Android and iOS apps, their keystores and S1 are unproven until CI has run them. S2 is open.
+Tracked in DEVELOPMENT_ROADMAP.md. Not all met. The first batch passed CI on Linux, Windows and macOS. The Android and iOS apps, their keystores and S1 are unproven until CI has run them. S2 is conditional: scrolling passes, Orca reports wrong list sizes, NVDA and VoiceOver are not tested.

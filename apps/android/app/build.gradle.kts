@@ -15,7 +15,12 @@ val roveVersion: String = providers
 
 android {
     namespace = "app.rove"
-    compileSdk = 37
+    // Compose 1.13 needs the 37.1 minor release.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         // Not final: an application id cannot change after the first store release.
