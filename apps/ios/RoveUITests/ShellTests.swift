@@ -11,10 +11,12 @@ final class ShellTests: XCTestCase {
         if !about.exists {
             // On an iPhone the sections are one level up.
             app.navigationBars.buttons.firstMatch.tap()
-            // A slow simulator can lose the tap.
-            if !about.waitForExistence(timeout: 10) {
+            // A slow simulator can lose the tap. "Search" is near the top of the list; "About" is below the
+            // fold and does not exist before the swipes.
+            let search = app.staticTexts["Search"]
+            if !search.waitForExistence(timeout: 10) {
                 app.navigationBars.buttons.firstMatch.tap()
-                XCTAssertTrue(about.waitForExistence(timeout: 10))
+                XCTAssertTrue(search.waitForExistence(timeout: 10))
             }
         }
         for _ in 0..<5 where !about.isHittable { app.swipeUp() }
