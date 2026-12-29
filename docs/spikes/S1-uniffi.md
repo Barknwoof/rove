@@ -1,7 +1,7 @@
 # S1: cost of stock UniFFI 0.33 for pages and events
 
-**Verdict: provisional, accepted by the owner on 2026-12-29:** keep the current design and measure again on real phones. Swift is measured on an iPhone simulator only, and Kotlin has no recorded
-numbers. An empty call costs almost nothing, but 200-row pages in Swift missed the budget in three of four views.
+**Verdict: provisional, accepted by the owner on 2026-12-29:** keep the current design and measure again on real phones. Swift is measured on an iPhone simulator and Kotlin on an Android emulator. An
+empty call costs almost nothing. Kotlin pages met the budget, Swift pages missed it in three of four views.
 
 ## Question (TD-006)
 Is stock UniFFI fast enough for 200-row pages and events, in Kotlin and Swift?
@@ -23,6 +23,20 @@ Is stock UniFFI fast enough for 200-row pages and events, in Kotlin and Swift?
 | Albums by artist, 200 of 4,167 rows | 5,242.8 | 15,912.4 | 87,745.1 |
 | Artists, 200 of 834 rows | 1,417.3 | 5,924.4 | 33,308.0 |
 
+## Kotlin on an Android 14 emulator (x86_64, microseconds)
+From CI run 52557138368, commit 4cee63a. One run.
+
+| Measurement | Median | 95% | Worst |
+|---|--:|--:|--:|
+| Empty call | 5.2 | 6.7 | 16.8 |
+| Operation until its event | 708.4 | 890.9 | 6,757.4 |
+| Tracks by title, 200 rows | 5,424.7 | 7,798.9 | 13,553 |
+| Tracks by date, 200 rows | 3,430.1 | 5,218.6 | 22,010.9 |
+| Albums by artist, 200 rows | 2,785.6 | 3,413.4 | 6,526.7 |
+| Artists, 200 rows | 1,015 | 1,420.2 | 12,200.7 |
+
+All four page views were under 10 ms at the 95th percentile.
+
 ## Rust alone (call, 95th percentile)
 | Page | Same Mac | Linux runner |
 |---|--:|--:|
@@ -39,5 +53,4 @@ Is stock UniFFI fast enough for 200-row pages and events, in Kotlin and Swift?
 - **Recommendation:** keep stock UniFFI, and judge the page budget again on a real iPhone and Android phone.
 
 ## Still missing
-- Kotlin numbers: the run measured them but did not print them to the log. The next CI run does.
 - Measurements on real phones.
