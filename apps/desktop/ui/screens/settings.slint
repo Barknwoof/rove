@@ -1,6 +1,8 @@
 import { Accent, Tokens } from "../tokens.slint";
 import { App, LoginStorage } from "../app.slint";
 import { Appearance, ThemeChoice } from "../appearance.slint";
+import { Player } from "../player.slint";
+import { ActionButton } from "../components/action-button.slint";
 import { ChoiceGroup } from "../components/choice-group.slint";
 import { Page } from "../components/page.slint";
 import { BodyText, HeadingText } from "../components/text.slint";
@@ -56,6 +58,19 @@ export component SettingsScreen inherits Page {
                 Appearance.chosen();
             }
             item-focused(top, height) => { root.reveal(top, height); }
+        }
+    }
+
+    VerticalLayout {
+        spacing: Tokens.spacing-md;
+        HeadingText { text: @tr("Music folders"); }
+        HorizontalLayout {
+            alignment: start;
+            // Adding a folder again reads it again.
+            ActionButton {
+                label: @tr("Add a music folder");
+                activated => { Player.add-folder(); }
+            }
         }
     }
 

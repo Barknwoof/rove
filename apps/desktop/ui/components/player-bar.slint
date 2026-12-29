@@ -1,0 +1,109 @@
+import { Slider } from "std-widgets.slint";
+import { Tokens } from "../tokens.slint";
+import { FolderState, Player, PlayTrouble } from "../player.slint";
+import { ActionButton } from "action-button.slint";
+import { CaptionText, DetailText, LabelText } from "text.slint";
+
+// Says what went wrong or what is going on. It takes no room when there is nothing to say.
+component Notice {
+    in property <string> text;
+    in property <bool> error;
+
+    height: layout.preferred-height;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+
+    layout := HorizontalLayout {
+        padding-left: Tokens.spacing-page;
+        padding-right: Tokens.spacing-page;
+        padding-top: Tokens.spacing-sm;
+        padding-bottom: Tokens.spacing-sm;
+        CaptionText {
+            accessible-role: none;
+            text: root.text;
+            color: root.error ? Tokens.text-error : Tokens.text-secondary;
+        }
+    }
+}
+
+// What is playing, at the bottom of the window.
+export component PlayerBar inherits VerticalLayout {
+    if Player.folder == FolderState.reading: Notice { text: @tr("Reading your folder…"); }
+    if Player.folder == FolderState.failed: Notice { error: true; text: @tr("That folder could not be read."); }
+    if Player.folder == FolderState.idle && Player.unreadable > 0: Notice {
+        text: @tr("{n} file in your folder could not be read." | "{n} files in your folder could not be read." % Player.unreadable);
+    }
+    if Player.trouble != PlayTrouble.none: Notice {
+        error: true;
+        text: Player.trouble == PlayTrouble.device-lost ? @tr("The sound device went away. Press Play to continue.")
+            : Player.trouble == PlayTrouble.output ? @tr("No sound device could be opened.")
+            : Player.trouble-track != "" ? @tr("{0} could not be played.", Player.trouble-track)
+            : @tr("A track could not be played.");
+    }
+
+    if Player.active: Rectangle {
+        height: layout.preferred-height;
+        background: Tokens.surface-raised;
+
+        layout := HorizontalLayout {
+            padding: Tokens.spacing-md;
+            spacing: Tokens.spacing-md;
+
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 2;
+                preferred-width: 0px;
+                LabelText { text: Player.title; strong: true; }
+                DetailText { text: Player.artist; }
+            }
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: Tokens.spacing-sm;
+                    ActionButton {
+                        label: @tr("Previous");
+                        activated => { Player.previous(); }
+                    }
+                    ActionButton {
+                        label: Player.paused ? @tr("Play") : @tr("Pause");
+                        activated => { Player.toggle(); }
+                    }
+                    ActionButton {
+                        label: @tr("Next");
+                        activated => { Player.next(); }
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 3;
+                preferred-width: 0px;
+                HorizontalLayout {
+                    spacing: Tokens.spacing-sm;
+                    CaptionText { text: Player.elapsed; vertical-alignment: center; }
+                    seek := Slider {
+                        horizontal-stretch: 1;
+                        maximum: 1;
+                        accessible-label: @tr("Position");
+                        // Not a binding, which the first drag would break.
+                        init => { self.value = Player.progress; }
+                        released(value) => { Player.seek(value); }
+                        property <float> progress: Player.progress;
+                        changed progress => { self.value = self.progress; }
+                    }
+                    CaptionText { text: Player.length; vertical-alignment: center; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Slider {
+                    width: 2 * Tokens.size-touch-target;
+                    maximum: 1;
+                    value: Player.volume;
+                    accessible-label: @tr("Volume");
+                    changed(value) => { Player.set-volume(value); }
+                }
+            }
+        }
+    }
+}

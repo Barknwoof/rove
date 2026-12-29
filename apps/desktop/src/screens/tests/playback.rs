@@ -1,0 +1,87 @@
+//! Adding a folder and playing from the window.
+
+use std::time::Instant;
+
+use rove_app::PcmMut;
+
+use super::*;
+use crate::ui::{Catalogue, FolderState, Player};
+
+/// Pulls from the device until the bar says `title`.
+fn hear(window: &Running, title: &str) {
+    let start = Instant::now();
+    loop {
+        if let Some(render) = window.speaker.0.lock().unwrap().as_mut() {
+            render.render(PcmMut::I32(&mut [0; 64]));
+        }
+        // The bar is brought up to date by a timer.
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(250));
+        let player = window.global::<Player>();
+        if player.get_active() && player.get_title() == title {
+            return;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "no {title}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn press_button(window: &MainWindow, label: &str) {
+    ElementHandle::find_by_accessible_label(window, label)
+        .next()
+        .unwrap_or_else(|| panic!("no {label}"))
+        .invoke_accessible_default_action();
+    settle();
+}
+
+#[test]
+fn a_folder_is_added_and_a_song_played() {
+    let music = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/local/tests/music");
+    PICKED.set(Some(music));
+    let window = open();
+    assert!(!has_label(&window, "Pause"));
+
+    window.global::<Sections>().set_current(Section::Songs);
+    settle();
+    press_button(&window, "Add a music folder");
+    // What the core announces, which has no event loop to arrive on in a test.
+    window.global::<Catalogue>().invoke_changed();
+    settle();
+    assert_eq!(window.global::<Player>().get_folder(), FolderState::Idle);
+    // One of the files is broken on purpose.
+    assert!(has_label(
+        &window,
+        "1 file in your folder could not be read."
+    ));
+    assert_eq!(window.global::<Catalogue>().get_rows().row_count(), 3);
+
+    // A list item is a row once the sidebar's fifteen are passed over.
+    let rows = with_role(&window, AccessibleRole::ListItem);
+    rows[15].invoke_accessible_default_action();
+    settle();
+    hear(&window, "First Light");
+    let player = window.global::<Player>();
+    assert_eq!(player.get_artist(), "The Examples");
+    assert!(!player.get_paused());
+
+    press_button(&window, "Next");
+    hear(&window, "Second Wind");
+
+    press_button(&window, "Pause");
+    let start = Instant::now();
+    while !window.global::<Player>().get_paused() {
+        assert!(start.elapsed() < Duration::from_secs(10), "no pause");
+        std::thread::sleep(Duration::from_millis(1));
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(250));
+    }
+    assert!(has_label(&window, "Play"));
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_is_said_and_not_kept() {
+    let folder = tempfile::tempdir().unwrap();
+    PICKED.set(Some(folder.path().join("gone")));
+    let window = open();
+    press_button(&window, "Add a music folder");
+    assert!(has_label(&window, "That folder could not be read."));
+    assert!(window.core().rove().sources().unwrap().is_empty());
+}

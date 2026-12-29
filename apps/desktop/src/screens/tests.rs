@@ -1,6 +1,7 @@
 //! Drives the real window through its accessibility tree and with key events, without a display.
 
 mod library;
+mod playback;
 mod start;
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, init_no_event_loop};
@@ -10,16 +11,18 @@ use slint::{ComponentHandle as _, Model as _, SharedString};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rove_app::{Platform, SystemClock};
+use rove_app::{
+    OutputBackend, OutputError, OutputStream, PcmFormat, Platform, Render, SystemClock,
+};
 use rove_platform::{Paths, SecretStoreError, SessionOnlySecrets};
 use rove_types::config::Accent;
 
 use super::appearance::ACCENTS;
 use super::{Screens, State, Task, connect};
-use crate::core::{Core, StartError, Startup};
+use crate::core::{Core, Devices, StartError, Startup};
 use crate::ui::{App, Appearance, MainWindow, Section, Sections, Stage, ThemeChoice, Tokens};
 
 struct Folder(PathBuf);
@@ -51,13 +54,62 @@ thread_local! {
     static TASKS: RefCell<Vec<Task>> = RefCell::default();
 }
 
+/// A device that plays when the test pulls.
+#[derive(Clone, Default)]
+struct Speaker(Arc<Mutex<Option<Box<dyn Render>>>>);
+
+struct Stream;
+
+impl OutputBackend for Speaker {
+    fn preferred_rate(&self) -> Option<u32> {
+        None
+    }
+
+    fn open(
+        &mut self,
+        _want: PcmFormat,
+        render: Box<dyn Render>,
+    ) -> Result<Box<dyn OutputStream>, OutputError> {
+        *self.0.lock().unwrap() = Some(render);
+        Ok(Box::new(Stream))
+    }
+}
+
+impl OutputStream for Stream {
+    fn set_running(&mut self, _running: bool) -> Result<(), OutputError> {
+        Ok(())
+    }
+
+    fn lost(&self) -> bool {
+        false
+    }
+}
+
+thread_local! {
+    /// What the folder dialog of this test answers.
+    static PICKED: RefCell<Option<PathBuf>> = RefCell::default();
+}
+
 fn open_core(folder: &Path, reason: Option<SecretStoreError>) -> Result<Core, StartError> {
-    Core::open_with(Platform {
+    open_core_with(folder, reason, Speaker::default())
+}
+
+fn open_core_with(
+    folder: &Path,
+    reason: Option<SecretStoreError>,
+    speaker: Speaker,
+) -> Result<Core, StartError> {
+    let platform = Platform {
         paths: Arc::new(Folder(folder.to_owned())),
         secrets: Arc::new(SessionOnlySecrets::new()),
         secret_fallback: reason,
         clock: Arc::new(SystemClock::default()),
-    })
+    };
+    let devices = Devices {
+        output: Box::new(speaker),
+        pick_folder: || Box::pin(std::future::ready(PICKED.with_borrow(Clone::clone))),
+    };
+    Core::open_with(platform, devices)
 }
 
 /// The program on the library in a folder. Its tasks run in [`settle`].
@@ -65,6 +117,7 @@ struct Running {
     window: MainWindow,
     screens: Rc<Screens>,
     folder: Rc<tempfile::TempDir>,
+    speaker: Speaker,
 }
 
 impl std::ops::Deref for Running {
@@ -93,7 +146,9 @@ fn open_in(folder: &Rc<tempfile::TempDir>) -> Running {
     init_backend();
     let window = MainWindow::new().unwrap();
     let path = folder.path().to_owned();
-    let startup = Startup::with(move || open_core(&path, None));
+    let speaker = Speaker::default();
+    let device = speaker.clone();
+    let startup = Startup::with(move || open_core_with(&path, None, device));
     let spawn = |task| TASKS.with_borrow_mut(|tasks| tasks.push(task));
     let screens = connect(&window, startup, spawn);
     // On a busy machine opening can take longer than the program waits.
@@ -107,6 +162,7 @@ fn open_in(folder: &Rc<tempfile::TempDir>) -> Running {
         window,
         screens,
         folder: Rc::clone(folder),
+        speaker,
     }
 }
 

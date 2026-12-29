@@ -181,7 +181,7 @@ fn artist(row: ArtistRow) -> RowData {
 }
 
 /// `3:07`, or `1:02:03` from an hour on. Empty when the length is not known.
-fn duration(ms: u64) -> String {
+pub(super) fn duration(ms: u64) -> String {
     let seconds = ms / 1000;
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     match (hours, minutes, seconds) {
