@@ -196,7 +196,8 @@ pub fn config() -> ClientConfig {
     let mut config = ClientConfig::new("source-1");
     config.use_env_proxy = false;
     config.timeouts = Timeouts {
-        connect: Duration::from_secs(2),
+        // Windows takes about 2 s to report a refused connection, so allow more.
+        connect: Duration::from_secs(4),
         read_idle: Duration::from_secs(2),
         total: Duration::from_secs(5),
     };
