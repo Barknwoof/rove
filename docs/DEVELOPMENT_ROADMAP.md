@@ -46,10 +46,10 @@ S1, S4 and S6 bring phone evidence forward. They do not start the Android or iOS
 **Waves:** (1, 5) then (1, 4, 3) then (5 S1, 3 S2, 1).
 **Exit tests:**
 - [ ] All crates build and foundation tests pass on the five targets. Desktop and Android shells start and show a value from the core. An iOS simulator shell does the same.
-- [ ] The dependency test fails when a forbidden edge is added on purpose.
-- [ ] Migration 0001 applies, rolls back on an injected fault, and refuses a newer version.
-- [ ] A canary secret does not appear in logs, errors or the database.
-- [ ] A keystore round trip works on Windows, macOS, Linux and an Android emulator.
+- [x] The dependency test fails when a forbidden edge is added on purpose.
+- [x] Migration 0001 applies, rolls back on an injected fault, and refuses a newer version.
+- [x] A canary secret does not appear in logs, errors or the database.
+- [x] A keystore round trip works on Windows, macOS, Linux and an Android emulator.
 - [ ] S1 and S2 have written answers, and the owner has accepted them.
 
 ## Phase 2: First player. Complexity XL
