@@ -58,7 +58,7 @@ jobs:
       # Slint links the system's font library.
       - name: Install what the desktop app links
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libasound2-dev pkg-config
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
 
@@ -80,7 +80,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install a Secret Service, and the font library that Slint links
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y dbus gnome-keyring libfontconfig1-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y dbus gnome-keyring libfontconfig1-dev libasound2-dev pkg-config
       - run: cargo test --locked -p rove-desktop --no-run
       # A filter that matches nothing also succeeds, so each step insists on one passed test.
       - name: Round trip (Credential Manager or Keychain)

@@ -4,9 +4,11 @@
 
 mod decode;
 mod gapless;
+mod output;
 mod queue;
 
 pub use decode::{DecodeError, Decoder, StreamInfo};
 pub use gapless::{Sequence, Step};
+pub use output::{OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, Render};
 pub use queue::{Entry, EntryId, Queue, Repeat};
 pub use symphonia::core::io::MediaSource;

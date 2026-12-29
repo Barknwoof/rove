@@ -180,6 +180,22 @@ impl<T> Queue<T> {
         self.following().and_then(|at| self.entry(self.order[at]))
     }
 
+    /// What plays after the given entry, with repeat applied. For preparing further ahead than the current track.
+    pub fn after(&self, id: EntryId) -> Option<&Entry<T>> {
+        let at = self.order.iter().position(|other| *other == id)?;
+        let next = match self.repeat {
+            Repeat::One => at,
+            Repeat::All => (at + 1) % self.order.len(),
+            Repeat::Off if at + 1 < self.order.len() => at + 1,
+            Repeat::Off => return None,
+        };
+        self.entry(self.order[next])
+    }
+
+    pub fn get(&self, id: EntryId) -> Option<&Entry<T>> {
+        self.entry(id)
+    }
+
     /// The current track ended by itself. `None` at the end of the queue, which stays on its last track.
     pub fn advance(&mut self) -> Option<&Entry<T>> {
         let next = self.following()?;

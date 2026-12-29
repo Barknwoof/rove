@@ -19,6 +19,9 @@ rove-net = { path = "crates/net" }
 rove-app = { path = "crates/app" }
 rove-ffi = { path = "crates/ffi" }
 rove-testkit = { path = "crates/testkit" }
+rove-audio = { path = "crates/audio" }
+rove-engine = { path = "crates/engine" }
+rove-output = { path = "crates/output" }
 
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
