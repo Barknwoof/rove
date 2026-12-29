@@ -25,8 +25,10 @@ fn cases() -> Vec<Case> {
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut cases: Vec<Case> = std::fs::read_dir(folder)
         .unwrap()
-        .map(|entry| {
-            let name = entry.unwrap().file_name().into_string().unwrap();
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        // `joined/` belongs to the gapless tests.
+        .filter(|name| name.ends_with(".flac"))
+        .map(|name| {
             let parts: Vec<&str> = name.strip_suffix(".flac").unwrap().split('-').collect();
             Case {
                 bits: parts[1].parse().unwrap(),

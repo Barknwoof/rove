@@ -13,7 +13,7 @@ use symphonia::core::packet::Packet;
 use symphonia::core::units::Timestamp;
 
 /// Why a stream cannot be decoded. No variant carries text from the file or a path.
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, thiserror::Error, PartialEq, Eq)]
 pub enum DecodeError {
     #[error("the format is not supported")]
     Unsupported,

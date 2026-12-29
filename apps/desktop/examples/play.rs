@@ -1,0 +1,46 @@
+//! Plays files in order, to try the engine before the app has a player: `cargo run --release -p rove-desktop
+//! --example play -- one.flac two.flac`.
+
+#![allow(clippy::print_stdout)]
+
+use std::fs::File;
+use std::path::PathBuf;
+
+use rove_audio::MediaSource;
+use rove_engine::{Command, Engine, Event};
+use rove_output::DesktopOutput;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if files.is_empty() {
+        return Err("name one or more FLAC files".into());
+    }
+    let opener = |path: &PathBuf| -> std::io::Result<Box<dyn MediaSource>> {
+        Ok(Box::new(File::open(path)?))
+    };
+    let (engine, events) = Engine::start(Box::new(DesktopOutput), Box::new(opener))?;
+    engine.send(Command::Play {
+        items: files.clone(),
+        start: 0,
+    });
+    // Entries are numbered from 1 in the order given.
+    let name = |entry: u64| {
+        usize::try_from(entry - 1)
+            .ok()
+            .and_then(|at| files.get(at))
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    for event in events {
+        match event {
+            Event::Started(entry) => println!("playing {}", name(entry)),
+            Event::Failed(entry, error) => println!("cannot play {}: {error}", name(entry)),
+            Event::OutputFailed(error) => return Err(error.into()),
+            Event::DeviceLost => return Err("the sound device has gone".into()),
+            Event::Ended => break,
+            Event::Paused | Event::Resumed | Event::Stopped => {}
+        }
+    }
+    Ok(())
+}

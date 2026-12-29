@@ -33,8 +33,17 @@ Run on 2026-12-29 at commit 79bd78d, where all 12 CI jobs passed. Five are met, 
 | Migration 0001 applies, rolls back, refuses a newer version | Met | `rove-db` tests |
 | No canary secret in logs, errors or database | Met | `rove-app`, `rove-ffi`, `rove-net` tests |
 | Keystore round trip on Windows, macOS, Linux, Android emulator | Met | CI keystore jobs and the Android 14 and Android 8 emulator steps |
-| S1 and S2 answered and accepted by the owner | Met, with accessibility deferred | S1 accepted, to be measured again on real phones. S2: keep Slint; screen readers are deferred by the owner and untested (Orca reports wrong list sizes, NVDA and VoiceOver not run) |
+| S1 and S2 answered and accepted by the owner | Met, with accessibility deferred | S1 accepted, to be measured again on real phones. S2: Slint stays for now; screen reader part deferred by the owner, untested (Orca reports wrong list sizes, NVDA and VoiceOver not run) |
 
-## Early Phase 2 work
-The owner asked on 2026-12-29 to keep the project moving and Phase 2 does not wait for the screen reader checks. FLAC decoding (`rove-audio`, spike S3) is
-on branch phase-2-decode.
+## Phase 2 so far
+Started on 2026-12-29. Screen reader checks do not hold it up (owner's decision).
+
+| Part | State |
+|---|---|
+| FLAC decoding and seeking, spike S3 (FLAC half) | Merged |
+| Gapless joins, play queue with repeat and shuffle | Done, tested |
+| Playback engine and desktop output (shared mode, default device) | Done, tested against a virtual device; on Linux the output was captured from an ALSA file device and matches the file. **Not heard on real hardware** |
+| Trying it | `cargo run --release -p rove-desktop --example play -- one.flac two.flac` |
+
+Not done: the player in the app, resampling (a device that refuses a file's rate refuses the file), volume, the signal
+path, device choice, saved queue, local library scan, formats other than FLAC, spikes S3 (Opus) and S4.

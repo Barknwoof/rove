@@ -1,7 +1,6 @@
 # S2: stock Slint 1.19.1, screen readers and long lists
 
-**Verdict: accepted by the owner on 2026-12-29 with accessibility deferred:** keep stock Slint for now and come back to
-screen readers much later. That part stays untested. Scrolling and memory are good on this machine. Screen reader support is
+**Verdict: screen reader part deferred by the owner on 2026-12-29, untested.** Stock Slint stays for now. Scrolling and memory are good on this machine. Screen reader support is
 usable by keyboard, but Orca gives wrong list sizes. NVDA and VoiceOver are untested.
 
 ## Question (TD-004, TD-005)

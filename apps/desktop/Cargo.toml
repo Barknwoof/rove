@@ -32,6 +32,10 @@ slint-build = "1.19.1"
 
 [dev-dependencies]
 i-slint-backend-testing = "=1.19.1"
+# For examples/play.rs, until the app has a player.
+rove-audio.workspace = true
+rove-engine.workspace = true
+rove-output.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 

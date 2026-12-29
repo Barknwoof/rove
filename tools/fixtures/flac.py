@@ -68,6 +68,19 @@ def main():
             command += [str(target)]
         subprocess.run(command, input=raw, check=True)
         print(target.name, target.stat().st_size)
+    joined()
+
+
+def joined():
+    """One 16-bit stereo signal cut into two files, for crates/audio/tests/gapless.rs. The cut is inside the tone."""
+    samples = signal(16, 2)
+    cut = 2501
+    (OUT / "joined").mkdir(exist_ok=True)
+    for name, part in (("first", samples[: cut * 2]), ("second", samples[cut * 2 :])):
+        raw = b"".join(s.to_bytes(2, "little", signed=True) for s in part)
+        subprocess.run(["flac", "--silent", "--force", "-8", "--force-raw-format", "--endian=little", "--sign=signed",
+                        "--bps=16", "--channels=2", "--sample-rate=44100", "-o", str(OUT / "joined" / f"{name}.flac"),
+                        "-"], input=raw, check=True)
 
 
 if __name__ == "__main__":
