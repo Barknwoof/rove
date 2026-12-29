@@ -1,11 +1,12 @@
 //! The playback state machine. It moves only when [`Player::handle`] or [`Player::tick`] is called.
 
 use std::collections::VecDeque;
-use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use rove_audio::{
     DecodeError, Decoder, EntryId, MediaSource, OutputBackend, OutputError, OutputStream,
-    PcmFormat, Queue, Repeat, Sequence, Step, StreamInfo,
+    PcmFormat, Queue, Repeat, Resampler, Sequence, Step, StreamInfo,
 };
 
 use crate::ring::Feed;
@@ -41,6 +42,8 @@ pub enum Command<T> {
     AddLast(Vec<T>),
     SetRepeat(Repeat),
     SetShuffle(Option<u64>),
+    /// Linear amplitude from 0 to 1. At 1 the samples are not touched.
+    SetVolume(f32),
     Stop,
 }
 
@@ -55,6 +58,11 @@ pub enum Event {
     Ended,
     /// This entry cannot be played and is passed over.
     Failed(EntryId, DecodeError),
+    /// The device does not run at the file's rate, so what follows is converted.
+    Resampling {
+        from_hz: u32,
+        to_hz: u32,
+    },
     /// The device has gone, so playback is paused. Resume opens the default device again.
     DeviceLost,
     OutputFailed(OutputError),
@@ -64,7 +72,8 @@ pub enum Event {
 struct Mark {
     at: u64,
     entry: EntryId,
-    frame: u64,
+    /// Where in the track this is.
+    start_ms: u64,
     announced: bool,
 }
 
@@ -86,7 +95,12 @@ pub struct Player<T> {
     prepared: Option<EntryId>,
     /// What the queue had next when that was prepared. It differs from `prepared` if an entry could not be opened.
     wanted: Option<EntryId>,
+    /// Set while the track being decoded runs at another rate than the device.
+    resampler: Option<Resampler>,
+    decoded: Vec<i32>,
+    /// What goes into the ring next.
     block: Vec<i32>,
+    volume: Arc<AtomicU32>,
     /// How much of `block` is in the ring.
     sent: usize,
     marks: VecDeque<Mark>,
@@ -108,7 +122,10 @@ impl<T: Send> Player<T> {
             decoding: None,
             prepared: None,
             wanted: None,
+            resampler: None,
+            decoded: Vec::new(),
             block: Vec::new(),
+            volume: Arc::new(AtomicU32::new(1.0_f32.to_bits())),
             sent: 0,
             marks: VecDeque::new(),
             switching: None,
@@ -143,9 +160,8 @@ impl<T: Send> Player<T> {
             .rev()
             .find(|mark| mark.at <= consumed)
             .or_else(|| self.marks.front())?;
-        let frames =
-            mark.frame + consumed.saturating_sub(mark.at) / u64::from(output.format.channels);
-        Some(frames * 1000 / u64::from(output.format.sample_rate_hz))
+        let frames = consumed.saturating_sub(mark.at) / u64::from(output.format.channels);
+        Some(mark.start_ms + frames * 1000 / u64::from(output.format.sample_rate_hz))
     }
 
     pub fn handle(&mut self, command: Command<T>) {
@@ -186,6 +202,11 @@ impl<T: Send> Player<T> {
                 self.queue.set_shuffle(seed);
                 self.prepare_next();
             }
+            Command::SetVolume(volume) => {
+                let volume = if volume.is_nan() { 0.0 } else { volume };
+                self.volume
+                    .store(volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+            }
             Command::Stop => {
                 self.stop();
                 self.events.push(Event::Stopped);
@@ -217,6 +238,7 @@ impl<T: Send> Player<T> {
         self.wanted = None;
         self.switching = None;
         self.marks.clear();
+        self.resampler = None;
         self.block.clear();
         self.sent = 0;
     }
@@ -247,9 +269,9 @@ impl<T: Send> Player<T> {
             },
             // The device was lost. `marks` still says where.
             None => {
-                let frame_ms = self.marks.front().map_or(0, |mark| mark.frame);
+                let start_ms = self.marks.front().map_or(0, |mark| mark.start_ms);
                 self.events.push(Event::Resumed);
-                self.play_current(frame_ms);
+                self.play_current(start_ms);
             }
         }
     }
@@ -263,7 +285,7 @@ impl<T: Send> Player<T> {
             self.marks.push_back(Mark {
                 at: 0,
                 entry,
-                frame: position,
+                start_ms: position,
                 announced: true,
             });
         }
@@ -310,17 +332,17 @@ impl<T: Send> Player<T> {
             if frame > 0 {
                 decoder.seek(frame)?;
             }
-            Ok((decoder, frame))
+            Ok((decoder, frame * 1000 / rate))
         });
         match opened {
-            Ok((decoder, frame)) => {
+            Ok((decoder, start_ms)) => {
                 let info = decoder.info();
                 if !self.open_output(info) {
                     return;
                 }
                 self.sequence = Some(Sequence::new(decoder));
                 self.decoding = Some(id);
-                self.mark(id, frame);
+                self.mark(id, start_ms);
                 self.prepare_next();
             }
             Err(error) => self.pass_over(id, error),
@@ -340,57 +362,97 @@ impl<T: Send> Player<T> {
         }
     }
 
-    /// Makes sure the device takes this format. Returns `false` after reporting why it cannot.
+    /// Opens the device for a track that starts afresh: at the track's own rate if it takes that, and otherwise
+    /// at the device's rate with resampling. Returns `false` after reporting why neither works.
     fn open_output(&mut self, info: StreamInfo) -> bool {
-        let format = PcmFormat {
+        let want = PcmFormat {
             sample_rate_hz: info.sample_rate_hz,
             channels: info.channels,
         };
+        self.resampler = None;
         if let Some(output) = &mut self.output
-            && output.format == format
+            && output.format == want
         {
             // It may be paused from before, when a new track is asked to play.
             return match output.stream.set_running(!self.paused) {
                 Ok(()) => true,
-                Err(error) => {
-                    self.stop();
-                    self.events.push(Event::OutputFailed(error));
-                    false
-                }
+                Err(error) => self.output_failed(error),
             };
         }
         self.output = None;
-        // Half a second.
-        let capacity = format.sample_rate_hz as usize / 2 * usize::from(format.channels);
-        let (feed, render) = Feed::new(capacity, format.channels);
-        let opened = self.backend.open(format, render).and_then(|mut stream| {
-            stream.set_running(!self.paused)?;
-            Ok(stream)
-        });
+        let mut opened = self.open_stream(want);
+        if matches!(opened, Err(OutputError::Unsupported))
+            && let Some(rate) = self.backend.preferred_rate()
+            && rate != want.sample_rate_hz
+        {
+            opened = self.open_stream(PcmFormat {
+                sample_rate_hz: rate,
+                ..want
+            });
+        }
         match opened {
-            Ok(stream) => {
-                self.output = Some(Output {
-                    stream,
-                    feed,
-                    format,
-                });
-                true
+            Ok(output) => {
+                let rate = output.format.sample_rate_hz;
+                self.output = Some(output);
+                self.convert(want.sample_rate_hz, rate, want.channels)
             }
-            Err(error) => {
-                self.stop();
-                self.events.push(Event::OutputFailed(error));
-                false
-            }
+            Err(error) => self.output_failed(error),
         }
     }
 
-    /// Notes that what goes into the ring from here on belongs to `entry`.
-    fn mark(&mut self, entry: EntryId, frame: u64) {
+    fn open_stream(&mut self, format: PcmFormat) -> Result<Output, OutputError> {
+        // Half a second.
+        let capacity = format.sample_rate_hz as usize / 2 * usize::from(format.channels);
+        let (feed, render) = Feed::new(capacity, format.channels, Arc::clone(&self.volume));
+        let mut stream = self.backend.open(format, render)?;
+        stream.set_running(!self.paused)?;
+        Ok(Output {
+            stream,
+            feed,
+            format,
+        })
+    }
+
+    /// Sets up resampling from one rate to the other, or none if they are the same.
+    fn convert(&mut self, from_hz: u32, to_hz: u32, channels: u16) -> bool {
+        self.resampler = None;
+        if from_hz == to_hz {
+            return true;
+        }
+        match Resampler::new(from_hz, to_hz, channels) {
+            Ok(resampler) => {
+                self.resampler = Some(resampler);
+                self.events.push(Event::Resampling { from_hz, to_hz });
+                true
+            }
+            Err(_) => self.output_failed(OutputError::Unsupported),
+        }
+    }
+
+    fn output_failed(&mut self, error: OutputError) -> bool {
+        self.stop();
+        self.events.push(Event::OutputFailed(error));
+        false
+    }
+
+    /// Puts what the resampler still holds at the end of `block`.
+    fn flush(&mut self) {
+        if let Some(resampler) = self.resampler.take()
+            && resampler.finish(&mut self.block).is_err()
+        {
+            self.events
+                .push(Event::OutputFailed(OutputError::Unsupported));
+        }
+    }
+
+    /// Notes that what goes into the ring after what is waiting belongs to `entry`.
+    fn mark(&mut self, entry: EntryId, start_ms: u64) {
         if let Some(output) = &self.output {
+            let waiting = (self.block.len() - self.sent) as u64;
             self.marks.push_back(Mark {
-                at: output.feed.pushed,
+                at: output.feed.pushed + waiting,
                 entry,
-                frame,
+                start_ms,
                 announced: false,
             });
         }
@@ -479,8 +541,9 @@ impl<T: Send> Player<T> {
                 return worked;
             };
             self.sent = 0;
-            match sequence.next_block(&mut self.block) {
-                Ok(Step::Block) => {}
+            self.block.clear();
+            match sequence.next_block(&mut self.decoded) {
+                Ok(Step::Block) => self.take_decoded(),
                 Ok(Step::Joined) => {
                     if let Some(id) = self.prepared.take() {
                         self.decoding = Some(id);
@@ -488,25 +551,58 @@ impl<T: Send> Player<T> {
                         self.wanted = None;
                         self.prepare_next();
                     }
+                    self.take_decoded();
                 }
-                Ok(Step::NewFormat(info)) => {
-                    self.switching = Some(info);
-                    return worked;
-                }
+                Ok(Step::NewFormat(info)) => self.change_format(info),
                 Ok(Step::End) => {
                     self.sequence = None;
-                    return worked;
+                    self.flush();
                 }
                 Err(error) => {
-                    self.block.clear();
                     let failed = self.decoding;
                     self.sequence = None;
+                    self.resampler = None;
                     if let Some(id) = failed {
                         self.pass_over(id, error);
                     }
                     return true;
                 }
             }
+        }
+    }
+
+    /// Moves a decoded block into `block`, through the resampler if there is one.
+    fn take_decoded(&mut self) {
+        match &mut self.resampler {
+            Some(resampler) => {
+                if resampler.push(&self.decoded, &mut self.block).is_err() {
+                    self.output_failed(OutputError::Unsupported);
+                }
+            }
+            None => std::mem::swap(&mut self.block, &mut self.decoded),
+        }
+    }
+
+    /// The next track has another rate or channel count. The stream stays open for another rate, so that there is
+    /// no gap. Another channel count needs the device opened again, once what is buffered has played.
+    fn change_format(&mut self, info: StreamInfo) {
+        self.flush();
+        let Some(output) = &self.output else {
+            return;
+        };
+        let format = output.format;
+        if info.channels != format.channels {
+            self.switching = Some(info);
+            return;
+        }
+        let Some(id) = self.prepared.take() else {
+            return;
+        };
+        if self.convert(info.sample_rate_hz, format.sample_rate_hz, format.channels) {
+            self.decoding = Some(id);
+            self.mark(id, 0);
+            self.wanted = None;
+            self.prepare_next();
         }
     }
 

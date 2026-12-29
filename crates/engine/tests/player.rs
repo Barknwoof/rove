@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use rove_audio::{
     Decoder, MediaSource, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, Render,
+    Resampler,
 };
 use rove_engine::{Command, Event, Player};
 
@@ -16,6 +17,8 @@ struct Device {
     render: Option<Box<dyn Render>>,
     running: bool,
     lost: bool,
+    /// The only rate the device takes, if it is particular.
+    only_rate: Option<u32>,
     opened: Vec<PcmFormat>,
     played: Vec<i32>,
 }
@@ -26,12 +29,22 @@ struct Virtual(Arc<Mutex<Device>>);
 struct Stream(Virtual);
 
 impl OutputBackend for Virtual {
+    fn preferred_rate(&self) -> Option<u32> {
+        self.0.lock().unwrap().only_rate
+    }
+
     fn open(
         &mut self,
         want: PcmFormat,
         render: Box<dyn Render>,
     ) -> Result<Box<dyn OutputStream>, OutputError> {
         let mut device = self.0.lock().unwrap();
+        if device
+            .only_rate
+            .is_some_and(|rate| rate != want.sample_rate_hz)
+        {
+            return Err(OutputError::Unsupported);
+        }
         device.render = Some(render);
         device.lost = false;
         device.opened.push(want);
@@ -78,6 +91,7 @@ const FIRST: &str = "joined/first.flac";
 const SECOND: &str = "joined/second.flac";
 const WHOLE: &str = "flac-16-2-44100.flac";
 const HIGH: &str = "flac-24-2-96000.flac";
+const MONO: &str = "flac-16-1-44100.flac";
 
 fn path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -183,23 +197,71 @@ fn playing_something_else_while_paused_is_heard() {
     assert!(device.played() == decoded(FIRST));
 }
 
+fn convert(from: u32, to: u32, samples: &[i32]) -> Vec<i32> {
+    let mut resampler = Resampler::new(from, to, 2).unwrap();
+    let mut out = Vec::new();
+    resampler.push(samples, &mut out).unwrap();
+    resampler.finish(&mut out).unwrap();
+    out
+}
+
+fn rates(device: &Virtual) -> Vec<u32> {
+    let opened = &device.0.lock().unwrap().opened;
+    opened.iter().map(|format| format.sample_rate_hz).collect()
+}
+
 #[test]
-fn another_rate_reopens_the_device_after_the_last_sample() {
+fn another_rate_keeps_the_stream_open_and_is_resampled() {
     let (mut player, device) = player();
     play(&mut player, &[FIRST, HIGH]);
+    let events = run(&mut player, &device);
+    let mut expected = decoded(FIRST);
+    expected.extend(convert(96_000, 44_100, &decoded(HIGH)));
+    assert!(device.played() == expected);
+    assert_eq!(rates(&device), [44_100]);
+    assert!(events.contains(&Event::Resampling {
+        from_hz: 96_000,
+        to_hz: 44_100
+    }));
+    assert!(events.contains(&Event::Started(2)));
+}
+
+#[test]
+fn a_device_with_one_rate_gets_everything_at_that_rate() {
+    let (mut player, device) = player();
+    device.0.lock().unwrap().only_rate = Some(48_000);
+    play(&mut player, &[FIRST, SECOND]);
+    run(&mut player, &device);
+    // One conversion runs across the join, so it is the same as converting the uncut signal.
+    assert!(device.played() == convert(44_100, 48_000, &decoded(WHOLE)));
+    assert_eq!(rates(&device), [48_000]);
+}
+
+#[test]
+fn another_channel_count_reopens_the_device_after_the_last_sample() {
+    let (mut player, device) = player();
+    play(&mut player, &[FIRST, MONO]);
     run(&mut player, &device);
     let mut expected = decoded(FIRST);
-    expected.extend(decoded(HIGH));
+    expected.extend(decoded(MONO));
     assert!(device.played() == expected);
-    let rates: Vec<u32> = device
-        .0
-        .lock()
-        .unwrap()
-        .opened
-        .iter()
-        .map(|format| format.sample_rate_hz)
+    let channels: Vec<u16> = (device.0.lock().unwrap().opened.iter())
+        .map(|format| format.channels)
         .collect();
-    assert_eq!(rates, [44_100, 96_000]);
+    assert_eq!(channels, [2, 1]);
+}
+
+#[test]
+fn volume_scales_and_full_volume_touches_nothing() {
+    let (mut player, device) = player();
+    player.handle(Command::SetVolume(0.5));
+    play(&mut player, &[WHOLE]);
+    run(&mut player, &device);
+    let halved: Vec<i32> = decoded(WHOLE)
+        .iter()
+        .map(|&sample| (f64::from(sample) * 0.5).round() as i32)
+        .collect();
+    assert!(device.played() == halved);
 }
 
 #[test]

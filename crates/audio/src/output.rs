@@ -33,6 +33,8 @@ pub enum OutputError {
 }
 
 pub trait OutputBackend: Send {
+    /// The rate the default device runs at by itself. Used when it refuses a file's rate.
+    fn preferred_rate(&self) -> Option<u32>;
     /// Opens the default device, paused.
     fn open(
         &mut self,
