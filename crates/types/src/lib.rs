@@ -9,7 +9,7 @@ pub mod records;
 pub mod secret;
 
 pub use config::{AppConfig, ConfigError};
-pub use error::{ErrorKind, RoveError, StorageErrorKind};
+pub use error::{ErrorKind, RoveError, SecretErrorKind, StorageErrorKind};
 pub use ids::{ArtworkRef, ItemKey, ItemKind, ParseIdError, SourceId};
 pub use records::{
     Album, AlbumRef, Artist, ArtistCredit, AudioFormat, Capability, CreditRole, Genre, Item,

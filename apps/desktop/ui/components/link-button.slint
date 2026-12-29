@@ -1,0 +1,8 @@
+import { ActionButton } from "action-button.slint";
+
+// Opens a web page in the browser.
+export component LinkButton inherits ActionButton {
+    in property <string> url;
+    accessible-description: root.url;
+    activated => { Platform.open-url(root.url); }
+}

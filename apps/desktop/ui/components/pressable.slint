@@ -1,0 +1,75 @@
+import { Tokens } from "../tokens.slint";
+
+// Pointer, keyboard and focus behaviour of everything that can be pressed. The user of this component sets the
+// accessible role, label and default action, because roles are fixed where the element is used.
+export component Pressable {
+    in property <length> corner: Tokens.radius-control;
+    // False for all but one item of a group, so that Tab enters and leaves the group in one step.
+    in property <bool> tab-stop: true;
+    // Takes the focus when this turns true. Groups use it to move the focus with the arrow keys.
+    in property <bool> wants-focus;
+    out property <bool> has-hover: touch.has-hover;
+    out property <bool> pressed: touch.pressed;
+    out property <bool> has-focus: scope.has-focus;
+
+    callback activated();
+    callback focused();
+    // Arrow keys: -1 for the previous item, 1 for the next.
+    callback stepped(offset: int);
+
+    private property <bool> keyboard-focus;
+
+    changed wants-focus => {
+        if (root.wants-focus) {
+            scope.focus();
+        }
+    }
+
+    forward-focus: scope;
+
+    scope := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: root.tab-stop;
+        focus-gained(reason) => {
+            root.keyboard-focus = reason != FocusReason.pointer-click && !touch.pressed;
+            root.focused();
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.keyboard-focus = true;
+                root.activated();
+                return accept;
+            }
+            if (event.text == Key.UpArrow || event.text == Key.LeftArrow) {
+                root.stepped(-1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow || event.text == Key.RightArrow) {
+                root.stepped(1);
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                scope.focus();
+                root.keyboard-focus = false;
+                root.activated();
+            }
+        }
+    }
+
+    @children
+
+    if scope.has-focus && root.keyboard-focus: Rectangle {
+        x: -2 * Tokens.size-focus-ring;
+        y: -2 * Tokens.size-focus-ring;
+        width: root.width + 4 * Tokens.size-focus-ring;
+        height: root.height + 4 * Tokens.size-focus-ring;
+        border-width: Tokens.size-focus-ring;
+        border-color: Tokens.accent;
+        border-radius: root.corner + 2 * Tokens.size-focus-ring;
+    }
+}

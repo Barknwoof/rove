@@ -94,8 +94,8 @@ rove/
     library/src/      sync.rs identity.rs search.rs downloads.rs pending.rs offline.rs
     intel/src/        record.rs stats.rs rules/ generators/ similar.rs explain.rs
     metadata/src/     schedule.rs musicbrainz.rs coverart.rs lrclib.rs resolve.rs scrobble/
-    app/src/          session.rs commands.rs events.rs views/ settings.rs registry.rs
-    ffi/src/          api.rs records.rs foreign.rs render_c.rs
+    app/src/          session.rs events.rs views.rs operations.rs sources.rs credentials.rs library.rs providers.rs gate.rs
+    ffi/              uniffi.toml src/core.rs records.rs rows.rs events.rs secrets.rs error.rs bin/uniffi-bindgen.rs (render_c.rs in Phase 2)
     testkit/          src/ fixtures/ tests/dependency_rules.rs
   apps/
     desktop/          src/main.rs src/screens/ src/platform/ ui/screens/ ui/components/ ui/tokens.slint
@@ -262,11 +262,12 @@ impl SignalPath {
 ## 7. FFI boundary
 Stock UniFFI 0.33 generates Kotlin and Swift from one crate (TD-006). Desktop calls `rove-app` directly.
 
-- **Crosses:** commands, records, enums, page handles, events, foreign traits for the secret store, connectivity and media session. **Does not cross:** display strings, SQL, tokens, stream URLs, per-row calls.
-- **Chunky calls:** one call returns a full screen model or a page of up to 200 rows. Lists use a `ViewId` with a version; `page(view, version, offset, limit)` answers `Stale` if the data moved.
-- **Events:** one ordered listener. Library changes are merged to 10 per second at most and say *what changed*, not the data. Playback position is a timestamped snapshot that clients extrapolate, so there is no ticking.
-- **Threads:** UniFFI async calls run on the core's Tokio runtime. Clients never block a UI thread. UniFFI 0.33 has no general cancellation: a cancelled Swift task keeps polling until the Rust future ends. Every operation that can run long therefore takes an operation id and is stopped with an explicit `cancel(op)`, which ends it with `Cancelled` (TD-024).
-- **Audio callback:** outside UniFFI, because it must not allocate.
+- **Crosses:** commands, records, enums, page handles, events, foreign traits for the secret store, connectivity and media session. **Does not cross:** display strings, SQL, stream URLs, per-row calls. A login crosses once on its way in, and then only between the core and the platform's secret store.
+- **Chunky calls:** one call returns a full screen model or a page of up to 200 rows. Lists use a `ViewId` with a version; `page(view, version, offset, limit)` answers `Stale` with the new version if the data moved. The version comes from revision numbers that the catalogue functions of `rove-db` raise in the transaction that changes the rows, so pages of one version always fit together.
+- **Events:** one ordered listener on its own thread. Events are not kept while there is no listener, so a client sets it before it reads. A library change that the rate limit holds back can arrive after later events, never before earlier ones. Library changes are merged to 10 per second at most and say *what changed*, not the data. Playback position is a timestamped snapshot that clients extrapolate, so there is no ticking.
+- **Threads:** UniFFI async calls hand their work to the core's Tokio runtime and can be awaited on any executor. Opening and shutting down use a short-lived thread, because the runtime starts and ends with them. Clients never block a UI thread. UniFFI 0.33 has no general cancellation: a cancelled Swift task keeps polling until the Rust future ends. Every operation that can run long therefore takes an operation id from `new_operation()` and is stopped with an explicit `cancel(op)`, which ends it with `Cancelled` (TD-024).
+- **Closing:** `shutdown()` refuses new calls, cancels operations, lets running calls finish for up to 4 seconds, stores queued writes and delivers the last events. It is not called `close`, because every Kotlin object from UniFFI already has a `close` that only releases the handle.
+- **Audio callback** (Phase 2)**:** outside UniFFI, because it must not allocate.
 ```rust
 /// Fills interleaved frames. Returns frames written; the rest is already silence.
 /// # Safety
@@ -315,7 +316,7 @@ CREATE TABLE track(id INTEGER PRIMARY KEY, source_id INTEGER NOT NULL REFERENCES
   path TEXT, mtime_ms INTEGER, added_ms INTEGER, starred_ms INTEGER, rating INTEGER, generation INTEGER NOT NULL,
   UNIQUE(source_id, remote_id)) STRICT;
 CREATE INDEX track_album ON track(album_id, disc, number); CREATE INDEX track_identity ON track(identity_id);
-CREATE INDEX track_added ON track(added_ms); CREATE INDEX track_sort ON track(sort_title, id);
+CREATE INDEX track_added ON track(added_ms, id, source_id); CREATE INDEX track_sort ON track(sort_title, id, source_id);
 CREATE INDEX album_identity ON album(identity_id); CREATE INDEX artist_identity ON artist(identity_id);
 CREATE TABLE genre(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE) STRICT;
 CREATE TABLE track_genre(track_id INTEGER NOT NULL REFERENCES track(id) ON DELETE CASCADE, genre_id INTEGER NOT NULL REFERENCES genre(id),
@@ -438,7 +439,8 @@ One scheduler per service enforces limits across the whole app: MusicBrainz 1 pe
 | Android | Key in Android Keystore, sealed blob in app storage, implemented in Kotlin | Sign in again; blob excluded from backup |
 | iOS | Keychain, available after first unlock, this device only | Sign in again. Sideloaded signing may change Keychain access, so spike S6 tests it |
 
-- The database holds only `credential_ref`. Plaintext storage is not offered as an option anywhere. Subsonic token login still needs the password on the device, because each salt needs a fresh hash. Prefer an API key where the server advertises it.
+- The database holds only `credential_ref`, a random reference. The secret store and the database cannot share a transaction, so a reference is noted in the database before its secret is written and until it is deleted. A start with a persistent store deletes whatever an interrupted call or a locked keystore left behind. Plaintext storage is not offered as an option anywhere. Subsonic token login still needs the password on the device, because each salt needs a fresh hash. Prefer an API key where the server advertises it.
+- A phone app that gives no secret store gets the session-only one, and `secret_state()` says so. Errors of a client's store carry no text. UniFFI and the client's runtime copy a login into memory that Rove cannot wipe.
 - Salts are random per request. `formPost` keeps credentials out of URLs where the server advertises it. Cache keys never include a URL.
 - `Secret` zeroes on drop and has no `Display`, `Serialize` or revealing `Debug`. `rove-net` is the only place that logs requests, and it logs method, host alias, path and status, without the query. A test sends canary secrets through every path and searches all logs, errors and the database file for them.
 - TLS verification is on. A self-signed server needs an explicit fingerprint confirmation that is stored for that source. Plain HTTP works with a warning, since home servers often use it.

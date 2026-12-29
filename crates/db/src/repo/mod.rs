@@ -8,6 +8,7 @@ pub mod browse;
 pub mod catalogue;
 pub mod identity;
 pub mod plays;
+pub mod revision;
 pub mod settings;
 pub mod sources;
 pub mod stats;

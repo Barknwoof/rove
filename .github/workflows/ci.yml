@@ -34,6 +34,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
       - run: bash tools/check-file-size.sh
+      - run: shellcheck tools/*.sh tools/*/*.sh
+      - name: Design tokens match their source
+        run: |
+          python3 tools/tokens/tokens.py --check
+          python3 tools/tokens/test_tokens.py
       - run: cargo test --locked -p rove-testkit --test dependency_rules
 
   test:
@@ -50,8 +55,12 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Slint links the system's font library.
+      - name: Install what the desktop app links
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev pkg-config
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
 
   keystore:
     name: Keystore round trip (${{ matrix.os }})
@@ -69,9 +78,9 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Install a Secret Service
+      - name: Install a Secret Service, and the font library that Slint links
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y dbus gnome-keyring
+        run: sudo apt-get update && sudo apt-get install -y dbus gnome-keyring libfontconfig1-dev pkg-config
       - run: cargo test --locked -p rove-desktop --no-run
       # A filter that matches nothing also succeeds, so each step insists on one passed test.
       - name: Round trip (Credential Manager or Keychain)
@@ -129,8 +138,10 @@ jobs:
             echo "AR_aarch64_linux_android=$bin/llvm-ar"
             echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$clang"
           } >> "$GITHUB_ENV"
-      # Word splitting is intended.
-      - run: cargo check --locked --target aarch64-linux-android $CORE_CRATES
+      - run: |
+          # Word splitting is intended.
+          # shellcheck disable=SC2086
+          cargo check --locked --target aarch64-linux-android $CORE_CRATES
 
   ios:
     name: Core crates for iOS
@@ -143,4 +154,116 @@ jobs:
       - run: rustup toolchain install
       - run: rustup target add aarch64-apple-ios
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo check --locked --target aarch64-apple-ios $CORE_CRATES
+      - run: |
+          # shellcheck disable=SC2086
+          cargo check --locked --target aarch64-apple-ios $CORE_CRATES
+
+  android-app:
+    name: Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      # Relative to apps/android.
+      BENCH: -Prove.bench.dir=../../target/bench
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: tools/android/build-core.sh arm64-v8a x86_64
+      - name: Make a library of 50,000 tracks for spike S1
+        run: cargo run --release --locked -p rove-ffi --example page_bench -- 50000 target/bench | tee "$RUNNER_TEMP/rust.txt"
+      - name: Build and lint
+        working-directory: apps/android
+        run: ./gradlew assembleDebug assembleDebugAndroidTest lintDebug "$BENCH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rove-android-debug
+          path: apps/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Let the emulator use the hardware
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test on an emulator with Android 14
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          working-directory: apps/android
+          # The action runs each line by itself.
+          script: |
+            adb logcat -c
+            ./gradlew connectedDebugAndroidTest "$BENCH"
+            adb logcat -d -v raw -s RoveBench:I > "$RUNNER_TEMP/kotlin.txt"
+      - name: Test the keystore on an emulator with Android 8, the oldest version supported
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 26
+          arch: x86_64
+          avd-name: oldest
+          working-directory: apps/android
+          script: ./gradlew :platform:connectedDebugAndroidTest
+      - name: Report spike S1
+        run: >
+          tools/bench-summary.sh "$RUNNER_TEMP/kotlin.txt" "$RUNNER_TEMP/rust.txt"
+          "Kotlin on an Android 14 emulator (x86_64), not on a phone" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: android-reports
+          path: apps/android/*/build/reports
+          if-no-files-found: ignore
+
+  ios-app:
+    name: iOS app
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: brew install xcodegen
+      - run: tools/ios/build-core.sh
+      - name: Make a library of 50,000 tracks for spike S1
+        run: cargo run --release --locked -p rove-ffi --example page_bench -- 50000 target/bench | tee "$RUNNER_TEMP/rust.txt"
+      - run: xcodegen generate --spec apps/ios/project.yml
+      - name: Test on a simulator
+        run: |
+          simulator="$(xcrun simctl list devices available --json |
+            jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][-1].udid')"
+          test "$simulator" != null
+          # xcodebuild hands variables with this prefix to the tests, without the prefix.
+          export TEST_RUNNER_ROVE_BENCH_DIR="$PWD/target/bench"
+          # Signing stays on. The simulator signs without an account, and the Keychain needs it.
+          xcodebuild test -project apps/ios/Rove.xcodeproj -scheme Rove -destination "id=$simulator" \
+            -parallel-testing-enabled NO -derivedDataPath target/ios/tests \
+            -resultBundlePath target/ios/tests.xcresult | tee "$RUNNER_TEMP/tests.txt"
+      - name: Report spike S1
+        run: >
+          tools/bench-summary.sh "$RUNNER_TEMP/tests.txt" "$RUNNER_TEMP/rust.txt"
+          "Swift on an iPhone simulator, which runs on the processor of the Mac, not on an iPhone" >> "$GITHUB_STEP_SUMMARY"
+      - run: tools/ios/build-ipa.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rove-ios-unsigned
+          path: target/ios/Rove-unsigned.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ios-test-results
+          path: target/ios/tests.xcresult
+          if-no-files-found: ignore

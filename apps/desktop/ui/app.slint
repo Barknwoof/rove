@@ -1,0 +1,15 @@
+export enum Stage { opening, ready, failed }
+
+// Why the library cannot be opened.
+export enum Problem { other, already-open, newer, damaged, disk-full, no-access }
+
+// Where logins are kept: by the system, or only until Rove closes and why.
+export enum LoginStorage { kept, session-no-store, session-denied, session-damaged, session-failed }
+
+// The state of the program as a whole.
+export global App {
+    in property <Stage> stage: Stage.opening;
+    in property <Problem> problem;
+    in property <LoginStorage> login-storage: LoginStorage.kept;
+    callback quit();
+}

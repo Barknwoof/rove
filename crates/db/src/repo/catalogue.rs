@@ -12,7 +12,7 @@ use rusqlite::{OptionalExtension, ToSql, params};
 
 use super::identity::{self, Candidate, IdentityKind};
 use super::text::{clean_mbid, genre_key, sort_text};
-use super::{sources, stats, to_i64};
+use super::{revision, sources, stats, to_i64};
 use crate::{DbError, WriteTx, search};
 
 /// Runs `work` as one batch for one source.
@@ -32,11 +32,13 @@ pub fn batch<T>(
         source_row,
         generation,
         albums: BTreeSet::new(),
+        touched: BTreeSet::new(),
     };
     let result = work(&mut batch)?;
     for album in batch.albums {
         stats::refresh_album(tx, album)?;
     }
+    revision::bump(tx, &batch.touched)?;
     Ok(result)
 }
 
@@ -51,6 +53,8 @@ pub struct Batch<'a> {
     generation: i64,
     /// Albums whose progress may have changed.
     albums: BTreeSet<i64>,
+    /// Kinds whose lists may have changed.
+    touched: BTreeSet<ItemKind>,
 }
 
 impl Batch<'_> {
@@ -331,6 +335,7 @@ impl Batch<'_> {
         value: impl ToSql,
     ) -> Result<usize, DbError> {
         let table = table_of(kind)?;
+        self.touched.insert(kind);
         let matching = format!("source_id = ?1 AND {condition}");
         if kind == ItemKind::Track {
             let sql = format!("SELECT DISTINCT album_id FROM track WHERE {matching}");
@@ -369,10 +374,11 @@ impl Batch<'_> {
         Ok(ids.collect::<Result<_, _>>()?)
     }
 
-    fn check(&self, key: &ItemKey, kind: ItemKind) -> Result<(), DbError> {
+    fn check(&mut self, key: &ItemKey, kind: ItemKind) -> Result<(), DbError> {
         if key.source != *self.source || key.kind != kind {
             return Err(DbError::Invalid("item key for this batch"));
         }
+        self.touched.insert(kind);
         table_of(kind).map(drop)
     }
 

@@ -1,0 +1,118 @@
+// Generated from design/tokens.json by tools/tokens/tokens.py. Do not edit.
+
+import { Palette } from "std-widgets.slint";
+
+export enum Accent { ember, amber, moss, tide, iris, rose, ink }
+
+export struct TypeStyle { size: length, line-height: length, weight: int, tracking: length }
+
+export global Tokens {
+    // Read from the standard palette, so that Rove and the standard widgets always agree. Setting
+    // `Palette.color-scheme` changes both, and `ColorScheme.unknown` follows the system.
+    private property <color> backdrop: Palette.background;
+    out property <bool> dark: root.backdrop.to-hsv().value < 0.5;
+    out property <[Accent]> accents: [Accent.ember, Accent.amber, Accent.moss, Accent.tide, Accent.iris, Accent.rose, Accent.ink];
+    in-out property <int> accent-index: 0;
+    out property <Accent> accent-choice: root.accents[root.accent-index];
+
+    out property <color> surface-base: root.dark ? #0E1011 : #FFFFFF;
+    out property <color> surface-sidebar: root.dark ? #151819 : #F4F5F6;
+    out property <color> surface-raised: root.dark ? #1D2022 : #ECEEEF;
+    out property <color> surface-hover: root.dark ? #25292B : #E5E8E9;
+    out property <color> surface-pressed: root.dark ? #2F3437 : #DADEE0;
+    out property <color> text-primary: root.dark ? #F2F4F5 : #111416;
+    out property <color> text-secondary: root.dark ? #A9B1B6 : #4E565C;
+    out property <color> text-error: root.dark ? #FF9A94 : #A4161A;
+    out property <color> outline-subtle: root.dark ? #2F3437 : #DADEE0;
+    out property <color> outline-strong: root.dark ? #868F95 : #6A7278;
+
+    public pure function accent-of(choice: Accent) -> color {
+        if (choice == Accent.ember) { return root.dark ? #F48B6A : #AD3502; }
+        if (choice == Accent.amber) { return root.dark ? #CF9F5A : #825600; }
+        if (choice == Accent.moss) { return root.dark ? #82B47C : #2E6C28; }
+        if (choice == Accent.tide) { return root.dark ? #63B1CF : #026783; }
+        if (choice == Accent.iris) { return root.dark ? #A29DF7 : #5D4FB9; }
+        if (choice == Accent.rose) { return root.dark ? #F783A0 : #B22358; }
+        return root.dark ? #E8E8E8 : #222222;
+    }
+    out property <color> accent: root.accent-of(root.accent-choice);
+    public pure function accent-hover-of(choice: Accent) -> color {
+        if (choice == Accent.ember) { return root.dark ? #FE9F81 : #962D01; }
+        if (choice == Accent.amber) { return root.dark ? #DFAE69 : #704A02; }
+        if (choice == Accent.moss) { return root.dark ? #91C48B : #1E5D19; }
+        if (choice == Accent.tide) { return root.dark ? #73C1DF : #035870; }
+        if (choice == Accent.iris) { return root.dark ? #B2AFFE : #5040A8; }
+        if (choice == Accent.rose) { return root.dark ? #FE9AB2 : #A1084A; }
+        return root.dark ? #F8F8F8 : #161616;
+    }
+    out property <color> accent-hover: root.accent-hover-of(root.accent-choice);
+    public pure function accent-pressed-of(choice: Accent) -> color {
+        if (choice == Accent.ember) { return root.dark ? #DF7858 : #852600; }
+        if (choice == Accent.amber) { return root.dark ? #BB8C47 : #624001; }
+        if (choice == Accent.moss) { return root.dark ? #70A16A : #10520A; }
+        if (choice == Accent.tide) { return root.dark ? #509EBB : #004C62; }
+        if (choice == Accent.iris) { return root.dark ? #8F8BE2 : #46349B; }
+        if (choice == Accent.rose) { return root.dark ? #E2708E : #8F0040; }
+        return root.dark ? #D4D4D4 : #0D0D0D;
+    }
+    out property <color> accent-pressed: root.accent-pressed-of(root.accent-choice);
+    public pure function on-accent-of(choice: Accent) -> color {
+        if (choice == Accent.ember) { return root.dark ? #0E1011 : #FFFFFF; }
+        if (choice == Accent.amber) { return root.dark ? #0E1011 : #FFFFFF; }
+        if (choice == Accent.moss) { return root.dark ? #0E1011 : #FFFFFF; }
+        if (choice == Accent.tide) { return root.dark ? #0E1011 : #FFFFFF; }
+        if (choice == Accent.iris) { return root.dark ? #0E1011 : #FFFFFF; }
+        if (choice == Accent.rose) { return root.dark ? #0E1011 : #FFFFFF; }
+        return root.dark ? #0E1011 : #FFFFFF;
+    }
+    out property <color> on-accent: root.on-accent-of(root.accent-choice);
+    public pure function accent-surface-of(choice: Accent) -> color {
+        if (choice == Accent.ember) { return root.dark ? #3F231B : #FEE1D7; }
+        if (choice == Accent.amber) { return root.dark ? #382810 : #F6E5CF; }
+        if (choice == Accent.moss) { return root.dark ? #1E311C : #DBEED9; }
+        if (choice == Accent.tide) { return root.dark ? #0D303C : #D0EDFA; }
+        if (choice == Accent.iris) { return root.dark ? #292841 : #E5E5FE; }
+        if (choice == Accent.rose) { return root.dark ? #3E2128 : #FEDFE5; }
+        return root.dark ? #2B2B2B : #E8E8E8;
+    }
+    out property <color> accent-surface: root.accent-surface-of(root.accent-choice);
+
+    out property <TypeStyle> type-display: { size: 44px, line-height: 48px, weight: 800, tracking: -1.1px };
+    out property <TypeStyle> type-title: { size: 24px, line-height: 30px, weight: 700, tracking: -0.36px };
+    out property <TypeStyle> type-heading: { size: 16px, line-height: 22px, weight: 600, tracking: 0px };
+    out property <TypeStyle> type-body: { size: 14px, line-height: 21px, weight: 400, tracking: 0px };
+    out property <TypeStyle> type-label: { size: 14px, line-height: 20px, weight: 500, tracking: 0px };
+    out property <TypeStyle> type-label-strong: { size: 14px, line-height: 20px, weight: 700, tracking: 0px };
+    out property <TypeStyle> type-caption: { size: 12px, line-height: 16px, weight: 500, tracking: 0.12px };
+
+    out property <length> spacing-hairline: 1px;
+    out property <length> spacing-xxs: 2px;
+    out property <length> spacing-xs: 4px;
+    out property <length> spacing-sm: 8px;
+    out property <length> spacing-md: 12px;
+    out property <length> spacing-lg: 16px;
+    out property <length> spacing-xl: 24px;
+    out property <length> spacing-xxl: 32px;
+    out property <length> spacing-xxxl: 48px;
+    out property <length> spacing-page: 40px;
+
+    out property <length> radius-control: 6px;
+    out property <length> radius-artwork: 4px;
+    out property <length> radius-panel: 10px;
+    out property <length> radius-full: 999px;
+
+    out property <length> icon-sm: 16px;
+    out property <length> icon-md: 20px;
+    out property <length> icon-lg: 24px;
+    out property <length> icon-hero: 56px;
+
+    out property <length> size-control: 36px;
+    out property <length> size-touch-target: 48px;
+    out property <length> size-sidebar: 232px;
+    out property <length> size-reading: 520px;
+    out property <length> size-artwork-hero: 200px;
+    out property <length> size-focus-ring: 2px;
+
+    out property <duration> motion-quick: 120ms;
+    out property <duration> motion-gentle: 200ms;
+}

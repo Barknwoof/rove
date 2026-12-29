@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Rove</string>
+    <string name="open_sections">Open sections</string>
+    <string name="group_library">Library</string>
+    <string name="group_listening">Listening</string>
+    <string name="group_rove" translatable="false">Rove</string>
+
+    <string name="section_home">Home</string>
+    <string name="empty_home_title">No music yet</string>
+    <string name="empty_home_body">Home is where your music will be waiting, artwork first.</string>
+    <string name="section_search">Search</string>
+    <string name="empty_search_title">Nothing to search yet</string>
+    <string name="empty_search_body">Search will cover every track, album and artist in your library.</string>
+    <string name="section_albums">Albums</string>
+    <string name="empty_albums_title">No albums yet</string>
+    <string name="empty_albums_body">Albums from all your music sources will appear here.</string>
+    <string name="section_artists">Artists</string>
+    <string name="empty_artists_title">No artists yet</string>
+    <string name="empty_artists_body">Everyone in your library will be listed here.</string>
+    <string name="section_songs">Songs</string>
+    <string name="empty_songs_title">No songs yet</string>
+    <string name="empty_songs_body">Every track in your library will be listed here.</string>
+    <string name="section_genres">Genres</string>
+    <string name="empty_genres_title">No genres yet</string>
+    <string name="empty_genres_body">Genres will come from the tags in your music.</string>
+    <string name="section_playlists">Playlists</string>
+    <string name="empty_playlists_title">No playlists yet</string>
+    <string name="empty_playlists_body">Your playlists, and those from your servers, will appear here.</string>
+    <string name="section_favourites">Favourites</string>
+    <string name="empty_favourites_title">No favourites yet</string>
+    <string name="empty_favourites_body">Music you mark as a favourite will be kept here.</string>
+    <string name="section_recently_added">Recently added</string>
+    <string name="empty_recently_added_title">Nothing added yet</string>
+    <string name="empty_recently_added_body">New arrivals in your library will appear here.</string>
+    <string name="section_recently_played">Recently played</string>
+    <string name="empty_recently_played_title">Nothing played yet</string>
+    <string name="empty_recently_played_body">What you listen to will be listed here.</string>
+    <string name="section_statistics">Statistics</string>
+    <string name="empty_statistics_title">No statistics yet</string>
+    <string name="empty_statistics_body">Statistics will grow from what you play, and are counted on this device.</string>
+    <string name="section_discovery">Discovery</string>
+    <string name="empty_discovery_title">Nothing to discover yet</string>
+    <string name="empty_discovery_body">Discovery will find music in your own library that you have not heard.</string>
+    <string name="section_servers">Servers</string>
+    <string name="empty_servers_title">No servers yet</string>
+    <string name="empty_servers_body">The music servers you connect will be managed here.</string>
+    <string name="section_settings">Settings</string>
+    <string name="section_about">About</string>
+
+    <string name="empty_note">This early version cannot connect to a server or read local files yet.</string>
+
+    <string name="library_failed_title">Your library could not be opened</string>
+    <string name="library_failed_newer">It was made by a newer version of Rove. Update the app to use it. Nothing was changed.</string>
+    <string name="library_failed_full">There is no space left on this device. Free some space and start Rove again.</string>
+    <string name="library_failed_corrupt">The library file on this device is damaged.</string>
+    <string name="library_failed_other">Start Rove again. If it keeps happening, restart your device.</string>
+
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_accent">Accent colour</string>
+    <string name="accent_ember">Ember</string>
+    <string name="accent_amber">Amber</string>
+    <string name="accent_moss">Moss</string>
+    <string name="accent_tide">Tide</string>
+    <string name="accent_iris">Iris</string>
+    <string name="accent_rose">Rose</string>
+    <string name="accent_ink">Ink</string>
+    <string name="settings_not_saved">These choices are not saved yet and last until you close Rove.</string>
+
+    <string name="about_version">Version %1$s</string>
+    <string name="about_library_format">Library format %1$d</string>
+    <string name="about_opening">Opening the library…</string>
+    <string name="about_description">A music player for your own library. This is an early test version.</string>
+    <string name="about_icons">Icons</string>
+    <string name="about_icons_licence">Lucide, ISC licence. Some icons come from Feather, MIT licence.</string>
+</resources>

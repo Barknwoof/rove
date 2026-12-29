@@ -1,1 +1,49 @@
-//! rove-app. See docs/ARCHITECTURE.md section 3.
+//! The application behind every Rove client: one [`Rove`] object that owns the database, the async
+//! runtime, the settings, the sources and the event stream.
+//!
+//! Calls on [`Rove`] block unless their name or documentation says otherwise, so a user interface
+//! goes through [`Rove::run_blocking`]. No text for display and no secret leaves this crate.
+
+mod credentials;
+mod events;
+mod gate;
+mod library;
+mod operations;
+mod providers;
+mod session;
+mod sources;
+mod views;
+
+pub use credentials::SecretState;
+pub use events::{Event, EventListener, LIBRARY_EVENT_INTERVAL, LibraryChange, OperationOutcome};
+pub use operations::{Cancellation, OpId};
+pub use providers::ProviderRegistry;
+/// The rows that views return, and their orders.
+pub use rove_db::repo::browse::{AlbumOrder, AlbumRow, ArtistRow, TrackOrder, TrackRow};
+pub use rove_provider::Capabilities;
+pub use session::{Platform, Rove, SystemClock, VersionInfo};
+pub use sources::{CredentialCleanup, NewSource, SourceInfo};
+pub use views::{MAX_PAGE, PageAnswer, ViewId, ViewInfo, ViewKind, ViewPage, ViewRows};
+
+use rove_types::{Redacted, RoveError, StorageErrorKind};
+
+fn closed() -> RoveError {
+    RoveError::Storage {
+        kind: StorageErrorKind::Closed,
+        detail: "the session is closed".to_owned(),
+    }
+}
+
+/// `detail` must be a fixed text or an error without private content.
+fn internal(detail: &str) -> RoveError {
+    RoveError::Internal {
+        detail: Redacted::text(detail),
+    }
+}
+
+/// None of our locks guards data that a panic could leave half changed.
+fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

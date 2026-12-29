@@ -1,0 +1,92 @@
+// The sections of Rove that the sidebar lists, with their names, icons and empty states.
+
+export enum Section {
+    home, search,
+    albums, artists, songs, genres, playlists, favourites, recently-added,
+    recently-played, statistics, discovery,
+    servers, settings, about,
+}
+
+export struct SectionInfo { section: Section, title: string, icon: image, empty-title: string, empty-body: string }
+
+export global Sections {
+    in-out property <Section> current: Section.home;
+
+    // The heading above the first section of each group.
+    public pure function group(section: Section) -> string {
+        if (section == Section.albums) { return @tr("Library"); }
+        if (section == Section.recently-played) { return @tr("Listening"); }
+        if (section == Section.servers) { return @tr("Rove"); }
+        return "";
+    }
+
+    out property <[SectionInfo]> all: [
+        {
+            section: Section.home, title: @tr("Home"), icon: @image-url("../../../design/icons/home.svg"),
+            empty-title: @tr("No music yet"),
+            empty-body: @tr("Home is where your music will be waiting, artwork first."),
+        },
+        {
+            section: Section.search, title: @tr("Search"), icon: @image-url("../../../design/icons/search.svg"),
+            empty-title: @tr("Nothing to search yet"),
+            empty-body: @tr("Search will cover every track, album and artist in your library."),
+        },
+        {
+            section: Section.albums, title: @tr("Albums"), icon: @image-url("../../../design/icons/albums.svg"),
+            empty-title: @tr("No albums yet"),
+            empty-body: @tr("Albums from all your music sources will appear here."),
+        },
+        {
+            section: Section.artists, title: @tr("Artists"), icon: @image-url("../../../design/icons/artists.svg"),
+            empty-title: @tr("No artists yet"),
+            empty-body: @tr("Everyone in your library will be listed here."),
+        },
+        {
+            section: Section.songs, title: @tr("Songs"), icon: @image-url("../../../design/icons/songs.svg"),
+            empty-title: @tr("No songs yet"),
+            empty-body: @tr("Every track in your library will be listed here."),
+        },
+        {
+            section: Section.genres, title: @tr("Genres"), icon: @image-url("../../../design/icons/genres.svg"),
+            empty-title: @tr("No genres yet"),
+            empty-body: @tr("Genres will come from the tags in your music."),
+        },
+        {
+            section: Section.playlists, title: @tr("Playlists"), icon: @image-url("../../../design/icons/playlists.svg"),
+            empty-title: @tr("No playlists yet"),
+            empty-body: @tr("Your playlists, and those from your servers, will appear here."),
+        },
+        {
+            section: Section.favourites, title: @tr("Favourites"), icon: @image-url("../../../design/icons/favourites.svg"),
+            empty-title: @tr("No favourites yet"),
+            empty-body: @tr("Music you mark as a favourite will be kept here."),
+        },
+        {
+            section: Section.recently-added, title: @tr("Recently added"), icon: @image-url("../../../design/icons/recently-added.svg"),
+            empty-title: @tr("Nothing added yet"),
+            empty-body: @tr("New arrivals in your library will appear here."),
+        },
+        {
+            section: Section.recently-played, title: @tr("Recently played"), icon: @image-url("../../../design/icons/recently-played.svg"),
+            empty-title: @tr("Nothing played yet"),
+            empty-body: @tr("What you listen to will be listed here."),
+        },
+        {
+            section: Section.statistics, title: @tr("Statistics"), icon: @image-url("../../../design/icons/statistics.svg"),
+            empty-title: @tr("No statistics yet"),
+            empty-body: @tr("Statistics will grow from what you play, and are counted on this device."),
+        },
+        {
+            section: Section.discovery, title: @tr("Discovery"), icon: @image-url("../../../design/icons/discovery.svg"),
+            empty-title: @tr("Nothing to discover yet"),
+            empty-body: @tr("Discovery will find music in your own library that you have not heard."),
+        },
+        {
+            section: Section.servers, title: @tr("Servers"), icon: @image-url("../../../design/icons/servers.svg"),
+            empty-title: @tr("No servers yet"),
+            empty-body: @tr("The music servers you connect will be managed here."),
+        },
+        { section: Section.settings, title: @tr("Settings"), icon: @image-url("../../../design/icons/settings.svg") },
+        { section: Section.about, title: @tr("About"), icon: @image-url("../../../design/icons/about.svg") },
+    ];
+}

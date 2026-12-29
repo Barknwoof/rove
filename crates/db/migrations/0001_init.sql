@@ -32,7 +32,7 @@ CREATE TABLE track(id INTEGER PRIMARY KEY, source_id INTEGER NOT NULL REFERENCES
   path TEXT, mtime_ms INTEGER, added_ms INTEGER, starred_ms INTEGER, rating INTEGER, generation INTEGER NOT NULL,
   UNIQUE(source_id, remote_id)) STRICT;
 CREATE INDEX track_album ON track(album_id, disc, number); CREATE INDEX track_identity ON track(identity_id);
-CREATE INDEX track_added ON track(added_ms); CREATE INDEX track_sort ON track(sort_title, id);
+CREATE INDEX track_added ON track(added_ms, id, source_id); CREATE INDEX track_sort ON track(sort_title, id, source_id);
 CREATE INDEX album_identity ON album(identity_id); CREATE INDEX artist_identity ON artist(identity_id);
 CREATE TABLE genre(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE) STRICT;
 CREATE TABLE track_genre(track_id INTEGER NOT NULL REFERENCES track(id) ON DELETE CASCADE, genre_id INTEGER NOT NULL REFERENCES genre(id),

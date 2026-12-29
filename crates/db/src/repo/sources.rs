@@ -3,6 +3,7 @@
 use rove_types::{Capability, SourceId};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
+use super::revision;
 use crate::{DbError, WriteTx};
 
 /// A source as the user configured it.
@@ -53,6 +54,7 @@ pub fn add(tx: &WriteTx<'_>, source: &Source) -> Result<(), DbError> {
 /// Saves everything except the id and kind, which never change.
 pub fn update(tx: &WriteTx<'_>, source: &Source) -> Result<(), DbError> {
     check_config(tx, source)?;
+    let was_enabled = get(tx, &source.id)?.is_some_and(|old| old.enabled);
     let changed = tx.execute(
         "UPDATE source SET name = ?2, config_json = ?3, credential_ref = ?4, enabled = ?5
          WHERE uid = ?1",
@@ -65,10 +67,13 @@ pub fn update(tx: &WriteTx<'_>, source: &Source) -> Result<(), DbError> {
         ],
     )?;
     if changed == 0 {
-        Err(DbError::NotFound("source"))
-    } else {
-        Ok(())
+        return Err(DbError::NotFound("source"));
     }
+    if was_enabled != source.enabled {
+        // Lists leave out the items of a disabled source.
+        revision::bump(tx, &revision::LISTED.into())?;
+    }
+    Ok(())
 }
 
 /// Every source in the user's order.
@@ -116,7 +121,7 @@ pub fn remove(tx: &WriteTx<'_>, id: &SourceId) -> Result<(), DbError> {
         "DELETE FROM artwork WHERE origin = ?1",
         [artwork_origin(id)],
     )?;
-    Ok(())
+    revision::bump(tx, &revision::LISTED.into())
 }
 
 /// Replaces the stored probe result.

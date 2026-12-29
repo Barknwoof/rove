@@ -8,4 +8,26 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[features]
+# Only for generating bindings. Nothing that ships uses it.
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
 [dependencies]
+rove-app = { workspace = true }
+rove-platform = { workspace = true }
+rove-types = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
+uniffi = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["rt"] }

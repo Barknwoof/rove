@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- surface-base of the dark theme in design/tokens.json. Resources cannot read the generated Kotlin tokens. -->
+    <color name="launcher_background">#0E1011</color>
+</resources>

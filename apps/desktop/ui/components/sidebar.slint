@@ -1,0 +1,61 @@
+import { ScrollView } from "std-widgets.slint";
+import { Tokens } from "../tokens.slint";
+import { Sections } from "../sections.slint";
+import { NavItem } from "nav-item.slint";
+import { CaptionText } from "text.slint";
+
+// The top-level navigation: one Tab stop, arrow keys inside.
+export component Sidebar inherits Rectangle {
+    private property <int> focus-target: -1;
+
+    function reveal(top: length, bottom: length) {
+        if (top + view.content-y < 0) {
+            view.content-y = -top;
+        } else if (bottom + view.content-y > view.visible-height) {
+            view.content-y = view.visible-height - bottom;
+        }
+    }
+
+    width: Tokens.size-sidebar;
+    background: Tokens.surface-sidebar;
+    accessible-role: navigation;
+    accessible-label: @tr("Sections");
+
+    view := ScrollView {
+        horizontal-scrollbar-policy: always-off;
+
+        VerticalLayout {
+            padding: Tokens.spacing-md;
+            alignment: start;
+            accessible-role: list;
+            accessible-label: @tr("Sections");
+            accessible-item-count: Sections.all.length;
+
+            for info[index] in Sections.all: entry := VerticalLayout {
+                if Sections.group(info.section) != "": VerticalLayout {
+                    padding-left: Tokens.spacing-md;
+                    padding-top: Tokens.spacing-xl;
+                    padding-bottom: Tokens.spacing-sm;
+                    CaptionText { text: Sections.group(info.section); }
+                }
+                NavItem {
+                    label: info.title;
+                    icon: info.icon;
+                    selected: info.section == Sections.current;
+                    index: index;
+                    count: Sections.all.length;
+                    wants-focus: index == root.focus-target;
+                    activated => { Sections.current = info.section; }
+                    focused => {
+                        root.focus-target = -1;
+                        root.reveal(entry.y, entry.y + entry.height + Tokens.spacing-md);
+                    }
+                    stepped(offset) => {
+                        root.focus-target = mod(index + offset, Sections.all.length);
+                        Sections.current = Sections.all[root.focus-target].section;
+                    }
+                }
+            }
+        }
+    }
+}

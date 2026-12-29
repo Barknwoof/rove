@@ -69,6 +69,19 @@ pub enum StorageErrorKind {
     Failed,
 }
 
+/// Why the platform's secret store could not do something. The platform's own words are left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, thiserror::Error)]
+pub enum SecretErrorKind {
+    #[error("there is no secret store")]
+    Unavailable,
+    #[error("the secret store denied access")]
+    Denied,
+    #[error("the stored secret is damaged")]
+    Corrupt,
+    #[error("the secret store failed")]
+    Failed,
+}
+
 /// The one error type that crosses into `rove-app` and the clients.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RoveError {
@@ -84,6 +97,8 @@ pub enum RoveError {
         kind: StorageErrorKind,
         detail: String,
     },
+    #[error("{kind}")]
+    Secrets { kind: SecretErrorKind },
     #[error(transparent)]
     Config(#[from] ConfigError),
     /// The caller passed something that can never work.

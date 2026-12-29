@@ -1,0 +1,54 @@
+import { Tokens } from "../tokens.slint";
+import { Pressable } from "pressable.slint";
+import { LabelText } from "text.slint";
+
+// One section in the sidebar.
+export component NavItem inherits Pressable {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> selected;
+    in property <int> index;
+    in property <int> count;
+
+    height: Tokens.size-control;
+    tab-stop: root.selected;
+
+    accessible-role: list-item;
+    accessible-label: root.label;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-item-index: root.index;
+    accessible-item-count: root.count;
+    accessible-action-default => { root.activated(); }
+
+    Rectangle {
+        border-radius: Tokens.radius-control;
+        background: root.pressed ? Tokens.surface-pressed
+            : root.selected ? Tokens.accent-surface
+            : root.has-hover ? Tokens.surface-hover
+            : transparent;
+        animate background { duration: Tokens.motion-quick; }
+
+        HorizontalLayout {
+            padding-left: Tokens.spacing-md;
+            padding-right: Tokens.spacing-md;
+            spacing: Tokens.spacing-md;
+
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    accessible-role: none;
+                    source: root.icon;
+                    width: Tokens.icon-md;
+                    height: Tokens.icon-md;
+                    colorize: root.selected ? Tokens.accent : Tokens.text-secondary;
+                }
+            }
+            LabelText {
+                text: root.label;
+                strong: root.selected;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+}

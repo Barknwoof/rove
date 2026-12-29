@@ -9,3 +9,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+rove-db = { workspace = true }
+rove-platform = { workspace = true }
+rove-provider = { workspace = true }
+rove-types = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+rove-testkit = { workspace = true }
+tempfile = { workspace = true }
