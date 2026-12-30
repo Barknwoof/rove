@@ -282,3 +282,35 @@ fn the_signal_path_the_device_and_the_volume_are_known_and_kept() {
     drop(playback);
     rove.close().unwrap();
 }
+
+#[test]
+fn a_watched_folder_is_read_when_it_changes() {
+    let bench = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    let music = copy_of_the_music(folder.path());
+    let rove = bench.open();
+    rove.add_music_folder(&music).unwrap();
+    let watch = rove_app::FolderWatch::new(Arc::clone(&rove));
+    watch.refresh().unwrap();
+
+    let songs = |want: u32| {
+        let start = Instant::now();
+        while count(&rove, ViewKind::Tracks(TrackOrder::Title)) != want {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "not {want} songs"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    std::fs::copy(
+        music.join("untagged.flac"),
+        music.join("Night Drive/more.flac"),
+    )
+    .unwrap();
+    songs(4);
+    std::fs::remove_file(music.join("untagged.flac")).unwrap();
+    songs(3);
+    drop(watch);
+    rove.close().unwrap();
+}

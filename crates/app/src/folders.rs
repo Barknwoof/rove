@@ -83,7 +83,7 @@ impl Rove {
         failed.map_or(Ok(total), Err)
     }
 
-    fn read_folder(&self, id: &SourceId, root: &Path) -> Result<FolderScan, RoveError> {
+    pub(crate) fn read_folder(&self, id: &SourceId, root: &Path) -> Result<FolderScan, RoveError> {
         let scan = rove_local::scan(id, root).map_err(|error| RoveError::Storage {
             kind: StorageErrorKind::Io,
             // Only the kind, because the message may name a folder.

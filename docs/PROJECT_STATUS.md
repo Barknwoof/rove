@@ -49,9 +49,10 @@ Started on 2026-12-29. Screen reader checks do not hold it up (owner's decision)
 | Queue and place in the track kept between runs, paused on return | Done, tested against a virtual device |
 | Desktop: add a folder, play from Songs or Albums, playback bar with seek and volume | Done, tested against a virtual device; seen once in a Linux window on a virtual display. The folder dialog itself has not been opened |
 | Choosing the sound device; signal path under the playback bar | Done, tested against a virtual device. Shared mode only. Switching between real devices is **untested** |
+| Watching music folders for changes (desktop) | Done, tested on Linux. The whole folder is read again after a change. macOS and Windows are left to CI |
 | Trying it | `cargo run --release -p rove-desktop`, then Add a music folder. Or `cargo run --release -p rove-desktop --example play -- one.flac two.flac` for the engine alone |
 
-Not done: the *Match track* setting, watching folders for changes, Opus, spikes S3 (Opus) and S4.
+Not done: the *Match track* setting, Opus, spikes S3 (Opus) and S4.
 
 ### A 20,000-file library
 Measured on 2026-12-30 in a 4-core Linux cloud container, release build without LTO, on small generated FLAC files that
