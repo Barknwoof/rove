@@ -85,3 +85,24 @@ fn seeking_lands_where_asked() {
         }
     }
 }
+
+#[test]
+fn opus_is_as_long_as_what_went_in_and_like_the_reference_decoder() {
+    // Opus runs at 48 kHz: half a second is 24,000 frames. The reference is what libopus made of the same file.
+    let reference: Vec<i32> = rest(&mut open("tone-opus-ref.wav"));
+    assert_eq!(reference.len(), 24_000 * 2);
+    let mut decoder = open("tone.opus");
+    assert_eq!(decoder.info().sample_rate_hz, 48_000);
+    assert_eq!(decoder.info().frames, Some(24_000));
+    let whole = rest(&mut decoder);
+    assert_eq!(whole.len(), reference.len());
+    assert!(apart(&whole, &reference) < 0.001);
+    // Back at the start and in the middle, the same samples come at the same places.
+    for frame in [0, 10_000, 100] {
+        decoder.seek(frame).unwrap();
+        let tail = rest(&mut decoder);
+        let from = usize::try_from(frame).unwrap() * 2;
+        assert_eq!(tail.len(), whole.len() - from, "from {frame}");
+        assert!(apart(&tail, &whole[from..]) < 0.001, "from {frame}");
+    }
+}

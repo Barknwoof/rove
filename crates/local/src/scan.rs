@@ -25,7 +25,7 @@ const SEPARATOR: char = '\u{1f}';
 const DEPTH: usize = 32;
 
 /// The endings of the files that can be played.
-const ENDINGS: [&str; 6] = ["flac", "m4a", "mp3", "oga", "ogg", "wav"];
+const ENDINGS: [&str; 7] = ["flac", "m4a", "mp3", "oga", "ogg", "opus", "wav"];
 
 /// Every music file under `folder`, in a steady order. Links to folders are not followed, so there are no loops.
 fn files(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) -> std::io::Result<()> {

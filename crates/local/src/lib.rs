@@ -1,6 +1,6 @@
 //! Music in a folder on this device: finds music files and reads their tags.
 //!
-//! So far: one full scan. On desktops a folder can also be watched for changes. Opus is not here yet.
+//! So far: one full scan. On desktops a folder can also be watched for changes.
 
 mod scan;
 mod tags;

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use symphonia::core::codecs::audio::AudioCodecId;
 use symphonia::core::codecs::audio::well_known::{
-    CODEC_ID_AAC, CODEC_ID_ALAC, CODEC_ID_FLAC, CODEC_ID_MP3, CODEC_ID_VORBIS,
+    CODEC_ID_AAC, CODEC_ID_ALAC, CODEC_ID_FLAC, CODEC_ID_MP3, CODEC_ID_OPUS, CODEC_ID_VORBIS,
 };
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, TrackType};
@@ -30,13 +30,14 @@ pub(crate) struct Tags {
 }
 
 /// The name of a codec that can be played. The sound in a file cannot be told from its ending: an `.ogg` file
-/// may hold Opus, which cannot be played yet.
+/// may hold Vorbis or Opus.
 fn codec(id: AudioCodecId) -> Option<&'static str> {
     Some(match id {
         CODEC_ID_AAC => "aac",
         CODEC_ID_ALAC => "alac",
         CODEC_ID_FLAC => "flac",
         CODEC_ID_MP3 => "mp3",
+        CODEC_ID_OPUS => "opus",
         CODEC_ID_VORBIS => "vorbis",
         // Everything else that there is a decoder for here is plain samples, as in WAV.
         other
@@ -112,8 +113,15 @@ pub(crate) fn read(path: &Path) -> Option<Tags> {
         .channels
         .as_ref()
         .and_then(|channels| u16::try_from(channels.count()).ok());
+    // An Opus stream starts with samples that are not played, and its header says how many.
+    let skipped = match (params.codec, params.extra_data.as_deref()) {
+        (CODEC_ID_OPUS, Some(&[_, _, _, _, _, _, _, _, _, _, low, high, ..])) => {
+            u64::from(u16::from_le_bytes([low, high]))
+        }
+        _ => 0,
+    };
     if let (Some(frames), Some(rate @ 1..)) = (track.num_frames, params.sample_rate) {
-        tags.duration_ms = frames.saturating_mul(1000) / u64::from(rate);
+        tags.duration_ms = frames.saturating_sub(skipped).saturating_mul(1000) / u64::from(rate);
     }
     if let Some(revision) = format.metadata().skip_to_latest() {
         for tag in &revision.media.tags {

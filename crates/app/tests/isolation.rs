@@ -172,6 +172,12 @@ fn a_source_with_a_hanging_call_can_be_removed() {
     two.bad.provider.script().always(Call::Probe, Fault::Hang);
     let op = two.rove.new_operation();
     let hanging = two.rove.check_source(op, two.bad.id.clone());
+    // The source is removed while the call hangs, not before it has started.
+    let asked = std::time::Instant::now();
+    while two.bad.provider.script().running(Call::Probe) == 0 {
+        assert!(asked.elapsed() < PATIENCE, "the source is never asked");
+        std::thread::sleep(Duration::from_millis(1));
+    }
     two.rove.remove_source(&two.bad.id).unwrap();
     check(&two.rove, &two.good).unwrap();
     assert!(two.rove.cancel(op));
