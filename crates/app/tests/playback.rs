@@ -148,3 +148,80 @@ fn an_album_and_the_song_list_can_be_played() {
     drop(playback);
     rove.close().unwrap();
 }
+
+#[test]
+fn the_queue_and_the_place_in_it_outlast_the_session() {
+    let bench = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    let music = copy_of_the_music(folder.path());
+    let rove = bench.open();
+    rove.add_music_folder(&music).unwrap();
+    let speaker = Speaker::default();
+    let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
+    let from = PlayFrom::Songs {
+        order: TrackOrder::Title,
+        row: 1,
+    };
+    playback.play(from).unwrap();
+    hear(&playback, &speaker, "Second Wind");
+    let start = Instant::now();
+    while playback.now_playing().unwrap().position_ms < 100 {
+        assert!(start.elapsed() < Duration::from_secs(10), "no progress");
+        hear(&playback, &speaker, "Second Wind");
+        if let Some(render) = speaker.0.lock().unwrap().as_mut() {
+            render.render(PcmMut::I32(&mut [0; 64]));
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    playback.toggle_pause();
+    while !playback.now_playing().unwrap().paused {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    let left = playback.now_playing().unwrap().position_ms;
+    playback.save_place().unwrap();
+    drop(playback);
+    rove.close().unwrap();
+    drop(rove);
+
+    // The first track goes away between the runs.
+    std::fs::remove_file(music.join("Night Drive/01 one.flac")).unwrap();
+    let rove = bench.open();
+    rove.rescan_music_folders().unwrap();
+    let speaker = Speaker::default();
+    let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
+    playback.restore().unwrap();
+    let start = Instant::now();
+    while playback.now_playing().is_none() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "nothing came back"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let now = playback.now_playing().unwrap();
+    assert_eq!(
+        (now.title.as_str(), now.paused, now.position_ms),
+        ("Second Wind", true, left)
+    );
+    assert!(
+        speaker.0.lock().unwrap().is_none(),
+        "the device is not opened yet"
+    );
+
+    // Another track can be chosen while paused, and is shown before it is heard.
+    playback.next();
+    let start = Instant::now();
+    while playback
+        .now_playing()
+        .is_none_or(|now| now.title != "untagged")
+    {
+        assert!(start.elapsed() < Duration::from_secs(10), "no untagged");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(playback.now_playing().unwrap().paused);
+    playback.toggle_pause();
+    hear(&playback, &speaker, "untagged");
+    drop(playback);
+    rove.close().unwrap();
+}

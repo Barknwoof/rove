@@ -54,6 +54,35 @@ impl Rove {
         read
     }
 
+    /// Reads every folder that was added once more. A folder that cannot be read, such as one on a drive that is not
+    /// there, keeps what is known of it. It blocks for as long as the reading takes.
+    pub fn rescan_music_folders(&self) -> Result<FolderScan, RoveError> {
+        let mut total = FolderScan {
+            tracks: 0,
+            unreadable: 0,
+        };
+        let mut failed = None;
+        for source in self.sources()? {
+            if source.kind != LOCAL {
+                continue;
+            }
+            let Some(root) = root_of(&source.config_json) else {
+                continue;
+            };
+            match self.read_folder(&source.id, &root) {
+                Ok(scan) => {
+                    total.tracks += scan.tracks;
+                    total.unreadable += scan.unreadable;
+                }
+                Err(error) => {
+                    tracing::warn!(source = %source.id, %error, "a folder could not be read again");
+                    failed = Some(error);
+                }
+            }
+        }
+        failed.map_or(Ok(total), Err)
+    }
+
     fn read_folder(&self, id: &SourceId, root: &Path) -> Result<FolderScan, RoveError> {
         let scan = rove_local::scan(id, root).map_err(|error| RoveError::Storage {
             kind: StorageErrorKind::Io,

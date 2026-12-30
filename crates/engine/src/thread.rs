@@ -49,7 +49,7 @@ impl<T: Clone + Send + 'static> Engine<T> {
                     for event in player.take_events() {
                         // Before the event goes out, so that whoever hears of it can ask what it was about.
                         match event {
-                            Event::Started(entry) => {
+                            Event::Started(entry) | Event::Loaded(entry) => {
                                 let item =
                                     player.queue().get(entry).map(|entry| entry.item.clone());
                                 *audible.lock().unwrap_or_else(PoisonError::into_inner) = item;
