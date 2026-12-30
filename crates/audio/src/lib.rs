@@ -8,11 +8,16 @@ mod gapless;
 mod output;
 mod queue;
 mod resample;
+mod signal;
 
 pub use decode::{DecodeError, Decoder, StreamInfo};
 pub use dither::Dither;
 pub use gapless::{Sequence, Step};
-pub use output::{OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, Render};
+pub use output::{
+    DeviceInfo, Granted, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, Render,
+    SampleKind,
+};
 pub use queue::{Entry, EntryId, Queue, Repeat};
 pub use resample::{ResampleError, Resampler};
+pub use signal::{Change, Evidence, SignalPath, Verdict};
 pub use symphonia::core::io::MediaSource;

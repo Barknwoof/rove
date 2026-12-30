@@ -1,10 +1,30 @@
+import { Choice } from "components/choice-group.slint";
+
 // Playing and adding music. The program fills it (src/screens/player.rs).
 
 export enum PlayTrouble { none, track, output, device-lost }
 
 export enum FolderState { idle, reading, failed }
 
+// How far the sound that reaches the device is the sound in the file.
+export enum SignalVerdict { none, bit-perfect, output-unknown, altered, lossy }
+
 export global Player {
+    // The signal path of the current track. `source` is such as "FLAC · 16-bit · 44.1 kHz".
+    in property <SignalVerdict> verdict;
+    in property <string> source;
+    // The rate it is converted to, or empty.
+    in property <string> resampled-to;
+    in property <bool> volume-applied;
+    // The bits the device keeps when it keeps fewer than the file has, or 0.
+    in property <int> bits-kept;
+    in property <bool> remixed;
+    in property <string> device;
+
+    // The sound devices, the system's default first.
+    in property <[Choice]> devices;
+    in property <int> device-current;
+
     // A track is loaded, playing or paused.
     in property <bool> active;
     in property <bool> paused;
@@ -22,7 +42,13 @@ export global Player {
     in property <int> unreadable;
     in-out property <float> volume: 1;
 
+    // The name of the choice that follows the system.
+    public pure function default-device-name() -> string {
+        return @tr("System default");
+    }
+
     callback add-folder();
+    callback choose-device(index: int);
     // A row of the list of songs or of albums was chosen.
     callback play-song(row: int);
     callback play-album(row: int);

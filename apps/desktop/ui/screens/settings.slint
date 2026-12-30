@@ -74,6 +74,18 @@ export component SettingsScreen inherits Page {
         }
     }
 
+    VerticalLayout {
+        spacing: Tokens.spacing-md;
+        HeadingText { text: @tr("Sound device"); }
+        ChoiceGroup {
+            label: @tr("Sound device");
+            choices: Player.devices;
+            current: Player.device-current;
+            chosen(index) => { Player.choose-device(index); }
+            item-focused(top, height) => { root.reveal(top, height); }
+        }
+    }
+
     if App.login-storage != LoginStorage.kept: VerticalLayout {
         spacing: Tokens.spacing-md;
         HeadingText { text: @tr("Logins"); }

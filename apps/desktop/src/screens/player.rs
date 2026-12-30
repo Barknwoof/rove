@@ -1,15 +1,16 @@
 //! The bar that says what is playing, and adding folders of music.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rove_app::{AlbumOrder, PlayFrom, PlayProblem, TrackOrder};
-use slint::{ComponentHandle as _, Timer, TimerMode, Weak};
+use rove_app::{AlbumOrder, Change, PlayFrom, PlayProblem, Signal, TrackOrder, Verdict};
+use slint::{ComponentHandle as _, ModelRc, Timer, TimerMode, VecModel, Weak};
 
 use super::Spawn;
 use super::rows::duration;
 use crate::core::Core;
-use crate::ui::{FolderState, MainWindow, PlayTrouble, Player};
+use crate::ui::{Choice, FolderState, MainWindow, PlayTrouble, Player, SignalVerdict};
 
 /// How often the bar is brought up to date.
 const TICK: Duration = Duration::from_millis(200);
@@ -61,6 +62,8 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Timer {
         }
     });
 
+    player.set_volume(core.volume());
+    devices(window, core, spawn);
     rescan(window, core, spawn);
 
     let timer = Timer::default();
@@ -122,6 +125,59 @@ fn add_folder(window: &Weak<MainWindow>, core: &Rc<Core>, spawn: Spawn) {
     }));
 }
 
+/// Fills the list of sound devices and connects choosing one.
+fn devices(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
+    let ids: Rc<RefCell<Vec<String>>> = Rc::default();
+    let shared = Rc::clone(core);
+    let known = Rc::clone(&ids);
+    let weak = window.as_weak();
+    window.global::<Player>().on_choose_device(move |index| {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        window.global::<Player>().set_device_current(index);
+        // The first is the system's default, which has no id.
+        let id = usize::try_from(index - 1)
+            .ok()
+            .and_then(|at| known.borrow().get(at).cloned());
+        let stored = shared.set_output_device(id);
+        spawn(Box::pin(async move {
+            if let Err(error) = stored.await {
+                tracing::error!(%error, "the chosen device was not stored");
+            }
+        }));
+    });
+
+    let read = core.sound_devices();
+    let window = window.as_weak();
+    spawn(Box::pin(async move {
+        let read = read.await;
+        let Some(window) = window.upgrade() else {
+            return;
+        };
+        let Ok((found, chosen)) = read else {
+            return;
+        };
+        let default = window.global::<Player>().invoke_default_device_name();
+        let names = std::iter::once(default).chain(found.iter().map(|d| d.name.as_str().into()));
+        let choices: Vec<Choice> = names
+            .map(|label| Choice {
+                label,
+                ..Choice::default()
+            })
+            .collect();
+        // A chosen device that is not there now is played on the default, and shown as that.
+        let current = found
+            .iter()
+            .position(|device| Some(&device.id) == chosen.as_ref())
+            .map_or(0, |at| at + 1);
+        *ids.borrow_mut() = found.into_iter().map(|device| device.id).collect();
+        let player = window.global::<Player>();
+        player.set_devices(ModelRc::new(VecModel::from(choices)));
+        player.set_device_current(i32::try_from(current).unwrap_or(0));
+    }));
+}
+
 /// Reads the folders again, so that what changed while the program was closed is shown.
 fn rescan(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
     let player = window.global::<Player>();
@@ -178,6 +234,7 @@ fn show(player: &Player<'_>, core: &Core) {
         let progress = (now.position_ms as f64 / now.duration_ms.max(1) as f64).min(1.0) as f32;
         player.set_progress(progress);
     }
+    show_signal(player, core.signal());
     let (trouble, track) = match core.play_problem() {
         None => (PlayTrouble::None, String::new()),
         Some(PlayProblem::Track(title)) => (PlayTrouble::Track, title),
@@ -186,4 +243,44 @@ fn show(player: &Player<'_>, core: &Core) {
     };
     player.set_trouble(trouble);
     player.set_trouble_track(track.into());
+}
+
+/// `44.1 kHz`
+fn kilohertz(hz: u32) -> String {
+    format!("{} kHz", f64::from(hz) / 1000.0)
+}
+
+fn show_signal(player: &Player<'_>, signal: Option<Signal>) {
+    let Some(signal) = signal else {
+        player.set_verdict(SignalVerdict::None);
+        return;
+    };
+    let mut source = signal.codec.to_uppercase();
+    if let Some(bits) = signal.bit_depth {
+        source = format!("{source} · {bits}-bit");
+    }
+    if let Some(rate) = signal.sample_rate_hz {
+        source = format!("{source} · {}", kilohertz(rate));
+    }
+    player.set_source(source.into());
+    player.set_device(signal.device.into());
+    let (mut to, mut volume, mut bits, mut remixed) = (String::new(), false, 0, false);
+    for change in &signal.path.changes {
+        match change {
+            Change::Resampled { to: rate, .. } => to = kilohertz(*rate),
+            Change::Volume(_) => volume = true,
+            Change::BitsReduced { to, .. } => bits = i32::from(*to),
+            Change::Remixed => remixed = true,
+        }
+    }
+    player.set_resampled_to(to.into());
+    player.set_volume_applied(volume);
+    player.set_bits_kept(bits);
+    player.set_remixed(remixed);
+    player.set_verdict(match signal.path.verdict() {
+        Verdict::BitPerfect => SignalVerdict::BitPerfect,
+        Verdict::LosslessOutputUnknown => SignalVerdict::OutputUnknown,
+        Verdict::LosslessAltered => SignalVerdict::Altered,
+        Verdict::Lossy => SignalVerdict::Lossy,
+    });
 }

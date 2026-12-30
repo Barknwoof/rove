@@ -1,6 +1,6 @@
 import { Slider } from "std-widgets.slint";
 import { Tokens } from "../tokens.slint";
-import { FolderState, Player, PlayTrouble } from "../player.slint";
+import { FolderState, Player, PlayTrouble, SignalVerdict } from "../player.slint";
 import { ActionButton } from "action-button.slint";
 import { CaptionText, DetailText, LabelText } from "text.slint";
 
@@ -26,6 +26,21 @@ component Notice {
     }
 }
 
+// What is done to the sound, in one line.
+component SignalLine inherits CaptionText {
+    color: Tokens.text-secondary;
+    text: Player.source
+        + (Player.resampled-to != "" ? " → " + @tr("resampled to {0}", Player.resampled-to) : "")
+        + (Player.volume-applied ? " → " + @tr("volume") : "")
+        + (Player.bits-kept > 0 ? " → " + @tr("cut to {0} bits", Player.bits-kept) : "")
+        + (Player.remixed ? " → " + @tr("mono on two channels") : "")
+        + " → " + Player.device + " · "
+        + (Player.verdict == SignalVerdict.bit-perfect ? @tr("bit-perfect")
+            : Player.verdict == SignalVerdict.output-unknown ? @tr("unchanged by Rove; the system may change it")
+            : Player.verdict == SignalVerdict.altered ? @tr("lossless file, changed by Rove")
+            : @tr("lossy file"));
+}
+
 // What is playing, at the bottom of the window.
 export component PlayerBar inherits VerticalLayout {
     if Player.folder == FolderState.reading: Notice { text: @tr("Reading your folder…"); }
@@ -45,7 +60,14 @@ export component PlayerBar inherits VerticalLayout {
         height: layout.preferred-height;
         background: Tokens.surface-raised;
 
-        layout := HorizontalLayout {
+        layout := VerticalLayout {
+          if Player.verdict != SignalVerdict.none: HorizontalLayout {
+              padding-top: Tokens.spacing-sm;
+              padding-left: Tokens.spacing-md;
+              padding-right: Tokens.spacing-md;
+              SignalLine { horizontal-stretch: 1; overflow: elide; }
+          }
+          HorizontalLayout {
             padding: Tokens.spacing-md;
             spacing: Tokens.spacing-md;
 
@@ -104,6 +126,7 @@ export component PlayerBar inherits VerticalLayout {
                     changed(value) => { Player.set-volume(value); }
                 }
             }
+          }
         }
     }
 }

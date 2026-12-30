@@ -1,4 +1,4 @@
-//! Desktop sound output through cpal, in shared mode, on the default device (TD-008).
+//! Desktop sound output through cpal, in shared mode (TD-008).
 //!
 //! A device that does not take a file's sample rate refuses it here, and the player then resamples.
 
@@ -6,18 +6,56 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{ErrorKind, SampleFormat, SupportedStreamConfig};
-use rove_audio::{Dither, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, Render};
+use cpal::{DeviceId, ErrorKind, SampleFormat, SupportedStreamConfig};
+use rove_audio::{
+    DeviceInfo, Dither, Granted, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut,
+    Render, SampleKind,
+};
 
 /// Samples converted at a time for a device that only takes 16 bits.
 const SCRATCH: usize = 1024;
 
 #[derive(Default)]
-pub struct DesktopOutput;
+pub struct DesktopOutput {
+    chosen: Option<String>,
+}
+
+/// The devices there are to play on, one for each name. It can take a moment.
+pub fn devices() -> Vec<DeviceInfo> {
+    let Ok(found) = cpal::default_host().output_devices() else {
+        return Vec::new();
+    };
+    let mut devices: Vec<DeviceInfo> = Vec::new();
+    for device in found {
+        let (Ok(id), Ok(description)) = (device.id(), device.description()) else {
+            continue;
+        };
+        let name = description.name().to_owned();
+        if devices.iter().all(|other| other.name != name) {
+            devices.push(DeviceInfo {
+                id: id.to_string(),
+                name,
+            });
+        }
+    }
+    devices
+}
+
+impl DesktopOutput {
+    fn device(&self) -> Option<cpal::Device> {
+        let host = cpal::default_host();
+        self.chosen
+            .as_deref()
+            .and_then(|id| id.parse::<DeviceId>().ok())
+            .and_then(|id| host.device_by_id(&id))
+            .or_else(|| host.default_output_device())
+    }
+}
 
 struct Stream {
     stream: cpal::Stream,
     lost: Arc<AtomicBool>,
+    granted: Granted,
 }
 
 impl OutputStream for Stream {
@@ -32,6 +70,10 @@ impl OutputStream for Stream {
 
     fn lost(&self) -> bool {
         self.lost.load(Ordering::Relaxed)
+    }
+
+    fn granted(&self) -> Option<Granted> {
+        Some(self.granted.clone())
     }
 }
 
@@ -52,8 +94,12 @@ fn config(device: &cpal::Device, format: PcmFormat) -> Option<SupportedStreamCon
 }
 
 impl OutputBackend for DesktopOutput {
+    fn choose(&mut self, id: Option<&str>) {
+        self.chosen = id.map(str::to_owned);
+    }
+
     fn preferred_rate(&self) -> Option<u32> {
-        let device = cpal::default_host().default_output_device()?;
+        let device = self.device()?;
         Some(device.default_output_config().ok()?.sample_rate())
     }
 
@@ -62,9 +108,7 @@ impl OutputBackend for DesktopOutput {
         want: PcmFormat,
         mut render: Box<dyn Render>,
     ) -> Result<Box<dyn OutputStream>, OutputError> {
-        let device = cpal::default_host()
-            .default_output_device()
-            .ok_or(OutputError::NoDevice)?;
+        let device = self.device().ok_or(OutputError::NoDevice)?;
         // A device without a mono mode gets the one channel on both of its two.
         let (supported, spread) = match config(&device, want) {
             Some(found) => (found, false),
@@ -146,7 +190,23 @@ impl OutputBackend for DesktopOutput {
             _ => return Err(OutputError::Unsupported),
         };
         let stream = built.map_err(|_| OutputError::Failed)?;
-        Ok(Box::new(Stream { stream, lost }))
+        let granted = Granted {
+            name: device
+                .description()
+                .map(|description| description.name().to_owned())
+                .unwrap_or_default(),
+            sample: match supported.sample_format() {
+                SampleFormat::F32 => SampleKind::Float32,
+                SampleFormat::I16 => SampleKind::Int16,
+                _ => SampleKind::Int32,
+            },
+            spread,
+        };
+        Ok(Box::new(Stream {
+            stream,
+            lost,
+            granted,
+        }))
     }
 }
 

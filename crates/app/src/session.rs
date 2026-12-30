@@ -159,6 +159,23 @@ impl Rove {
         Ok(())
     }
 
+    /// Changes one part of the settings, so that a change made meanwhile to another part is not undone.
+    pub(crate) fn update_config(
+        &self,
+        change: impl FnOnce(&mut AppConfig),
+    ) -> Result<(), RoveError> {
+        let _order = lock(&self.config_write);
+        let mut config = lock(&self.config).clone();
+        change(&mut config);
+        config.validate()?;
+        let stored = config.clone();
+        self.db
+            .write(move |tx| settings::save_config(tx, &stored))?;
+        *lock(&self.config) = config;
+        self.events.send(Event::ConfigChanged);
+        Ok(())
+    }
+
     pub fn providers(&self) -> &ProviderRegistry {
         &self.providers
     }
