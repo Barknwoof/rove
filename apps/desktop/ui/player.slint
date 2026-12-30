@@ -1,0 +1,35 @@
+// Playing and adding music. The program fills it (src/screens/player.rs).
+
+export enum PlayTrouble { none, track, output, device-lost }
+
+export enum FolderState { idle, reading, failed }
+
+export global Player {
+    // A track is loaded, playing or paused.
+    in property <bool> active;
+    in property <bool> paused;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> elapsed;
+    in property <string> length;
+    // From 0 to 1.
+    in property <float> progress;
+    // Why something was not heard. `trouble-track` names the track when it is known.
+    in property <PlayTrouble> trouble;
+    in property <string> trouble-track;
+    in property <FolderState> folder;
+    // Files that could not be read in the folder added last.
+    in property <int> unreadable;
+    in-out property <float> volume: 1;
+
+    callback add-folder();
+    // A row of the list of songs or of albums was chosen.
+    callback play-song(row: int);
+    callback play-album(row: int);
+    callback toggle();
+    callback next();
+    callback previous();
+    // From 0 to 1.
+    callback seek(position: float);
+    callback set-volume(volume: float);
+}

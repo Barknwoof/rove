@@ -3,6 +3,7 @@
 mod appearance;
 mod library;
 mod pages;
+mod player;
 mod rows;
 #[cfg(test)]
 mod tests;
@@ -51,6 +52,7 @@ enum State {
     Ready {
         core: Rc<Core>,
         _library: Rc<Library>,
+        _player: Timer,
     },
     Failed,
 }
@@ -127,9 +129,11 @@ impl Screens {
             }
         });
         library.refresh();
+        let player = player::connect(&window, &core, self.spawn);
         self.state.replace(State::Ready {
             core,
             _library: library,
+            _player: player,
         });
         app.set_stage(Stage::Ready);
     }

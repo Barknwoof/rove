@@ -10,7 +10,10 @@ workspace = true
 
 [dependencies]
 keyring.workspace = true
+# The folder dialog. On Linux it asks the desktop through its portal, so nothing links GTK.
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
 rove-app.workspace = true
+rove-output.workspace = true
 rove-platform.workspace = true
 rove-types.workspace = true
 # Slint without its Qt backend, which would link Qt when the build machine has it, and without the system tray.
@@ -32,10 +35,9 @@ slint-build = "1.19.1"
 
 [dev-dependencies]
 i-slint-backend-testing = "=1.19.1"
-# For examples/play.rs, until the app has a player.
+# For examples/play.rs, which plays files without the app.
 rove-audio.workspace = true
 rove-engine.workspace = true
-rove-output.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 

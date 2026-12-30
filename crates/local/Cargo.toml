@@ -1,0 +1,16 @@
+[package]
+name = "rove-local"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rove-types = { workspace = true }
+symphonia = { version = "0.6.1", default-features = false, features = ["flac"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }

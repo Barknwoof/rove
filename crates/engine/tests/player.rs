@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use rove_audio::{
     Decoder, MediaSource, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, Render,
-    Resampler,
+    Repeat, Resampler,
 };
 use rove_engine::{Command, Event, Player};
 
@@ -331,4 +331,60 @@ fn a_lost_device_pauses_and_resume_goes_on() {
     run(&mut player, &device);
     let frame = (position * 44_100 / 1000) as usize;
     assert!(device.played()[before..] == decoded(WHOLE)[frame * 2..]);
+}
+
+/// A file whose every read lets the device take all it has been given.
+struct Draining(File, Virtual);
+
+impl std::io::Read for Draining {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            let before = self.1.0.lock().unwrap().played.len();
+            self.1.pull();
+            if self.1.0.lock().unwrap().played.len() == before {
+                break;
+            }
+        }
+        self.0.read(into)
+    }
+}
+
+impl std::io::Seek for Draining {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.0.seek(to)
+    }
+}
+
+impl MediaSource for Draining {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        self.0.metadata().ok().map(|file| file.len())
+    }
+}
+
+/// A device can take audio as fast as it is decoded. The player must still come back, to hear the next command.
+#[test]
+fn a_device_that_is_never_full_does_not_keep_the_player() {
+    let (done, returned) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let device = Virtual::default();
+        let drain = device.clone();
+        let opener = move |name: &&str| -> std::io::Result<Box<dyn MediaSource>> {
+            Ok(Box::new(Draining(File::open(path(name))?, drain.clone())))
+        };
+        let mut player = Player::new(Box::new(device), Box::new(opener));
+        player.handle(Command::SetRepeat(Repeat::One));
+        player.handle(Command::Play {
+            items: vec![WHOLE],
+            start: 0,
+        });
+        player.tick();
+        let _ = done.send(());
+    });
+    returned
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("the tick ends");
 }

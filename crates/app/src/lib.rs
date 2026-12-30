@@ -6,9 +6,11 @@
 
 mod credentials;
 mod events;
+mod folders;
 mod gate;
 mod library;
 mod operations;
+mod playback;
 mod providers;
 mod session;
 mod sources;
@@ -16,8 +18,11 @@ mod views;
 
 pub use credentials::SecretState;
 pub use events::{Event, EventListener, LIBRARY_EVENT_INTERVAL, LibraryChange, OperationOutcome};
+pub use folders::FolderScan;
 pub use operations::{Cancellation, OpId};
+pub use playback::{NowPlaying, PlayFrom, PlayProblem, Playback};
 pub use providers::ProviderRegistry;
+pub use rove_audio::{OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, Render};
 /// The rows that views return, and their orders.
 pub use rove_db::repo::browse::{AlbumOrder, AlbumRow, ArtistRow, TrackOrder, TrackRow};
 pub use rove_provider::Capabilities;

@@ -5,15 +5,18 @@
 
 use std::fs::{File, TryLockError};
 use std::future::Future;
+use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
 use rove_app::{
-    Event, EventListener, PageAnswer, Platform, Rove, SecretState, SystemClock, ViewId, ViewInfo,
-    ViewKind,
+    Event, EventListener, FolderScan, NowPlaying, OutputBackend, PageAnswer, Platform, PlayFrom,
+    PlayProblem, Playback, Rove, SecretState, SystemClock, ViewId, ViewInfo, ViewKind,
 };
+use rove_output::DesktopOutput;
 use rove_platform::Paths;
 use rove_types::config::{AppearanceConfig, ConfigError};
 use rove_types::{RoveError, StorageErrorKind};
@@ -61,8 +64,26 @@ pub struct Overview {
     pub tracks: u32,
 }
 
+/// Asks the user for a folder. `None` when the dialog was closed without one.
+pub type PickFolder = fn() -> Pin<Box<dyn Future<Output = Option<PathBuf>>>>;
+
+/// What of the computer the program uses besides files and the password store. Tests bring their own.
+pub struct Devices {
+    pub output: Box<dyn OutputBackend>,
+    pub pick_folder: PickFolder,
+}
+
+fn ask_for_folder() -> Pin<Box<dyn Future<Output = Option<PathBuf>>>> {
+    Box::pin(async {
+        let chosen = rfd::AsyncFileDialog::new().pick_folder().await;
+        chosen.map(|folder| folder.path().to_owned())
+    })
+}
+
 pub struct Core {
     rove: Arc<Rove>,
+    playback: Arc<Playback>,
+    pick_folder: PickFolder,
     saving: Arc<Saving>,
     /// Keeps a second Rove away from the same data until this one has closed.
     lock: File,
@@ -91,12 +112,17 @@ impl Core {
             eprintln!("Rove cannot write a log file: {error}");
         }
         let secrets = open_secret_store();
-        let core = Self::open_with(Platform {
+        let platform = Platform {
             paths: Arc::new(paths),
             secrets: secrets.store,
             secret_fallback: secrets.fallback_reason,
             clock: Arc::new(SystemClock::default()),
-        })?;
+        };
+        let devices = Devices {
+            output: Box::new(DesktopOutput),
+            pick_folder: ask_for_folder,
+        };
+        let core = Self::open_with(platform, devices)?;
         // Only the kind, because the store's own message may name an account.
         if let Some(kind) = core.secret_state().fallback {
             tracing::warn!(%kind, "logins last only until Rove closes");
@@ -104,7 +130,7 @@ impl Core {
         Ok(core)
     }
 
-    pub fn open_with(platform: Platform) -> Result<Self, StartError> {
+    pub fn open_with(platform: Platform, devices: Devices) -> Result<Self, StartError> {
         let file = File::create(platform.paths.data().join("rove.lock")).map_err(|error| {
             tracing::error!(%error, "the data folder cannot be written");
             StartError::NoAccess
@@ -119,8 +145,14 @@ impl Core {
             tracing::error!(%error, "the library cannot be opened");
             StartError::from(&error)
         })?;
+        let playback = Playback::new(Arc::clone(&rove), devices.output).map_err(|error| {
+            tracing::error!(%error, "playback cannot be prepared");
+            StartError::Other
+        })?;
         Ok(Self {
             rove,
+            playback: Arc::new(playback),
+            pick_folder: devices.pick_folder,
             saving: Arc::default(),
             lock: file,
         })
@@ -193,8 +225,54 @@ impl Core {
         self.rove.close_view(view);
     }
 
-    /// Stores what is still waiting and closes the library.
+    pub fn pick_folder(&self) -> Pin<Box<dyn Future<Output = Option<PathBuf>>>> {
+        (self.pick_folder)()
+    }
+
+    pub fn add_music_folder(
+        &self,
+        folder: PathBuf,
+    ) -> impl Future<Output = Result<FolderScan, RoveError>> + 'static {
+        self.rove
+            .run_blocking(move |rove| rove.add_music_folder(&folder))
+    }
+
+    pub fn play(&self, from: PlayFrom) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        let playback = Arc::clone(&self.playback);
+        self.rove.run_blocking(move |_| playback.play(from))
+    }
+
+    pub fn toggle_pause(&self) {
+        self.playback.toggle_pause();
+    }
+
+    pub fn next(&self) {
+        self.playback.next();
+    }
+
+    pub fn previous(&self) {
+        self.playback.previous();
+    }
+
+    pub fn seek_ms(&self, position: u64) {
+        self.playback.seek_ms(position);
+    }
+
+    pub fn set_volume(&self, volume: f32) {
+        self.playback.set_volume(volume);
+    }
+
+    pub fn now_playing(&self) -> Option<NowPlaying> {
+        self.playback.now_playing()
+    }
+
+    pub fn play_problem(&self) -> Option<PlayProblem> {
+        self.playback.problem()
+    }
+
+    /// Stops playing, stores what is still waiting and closes the library.
     pub fn close(&self) {
+        self.playback.stop();
         if let Err(error) = self.saving.store(&self.rove) {
             tracing::error!(%error, "the last change of the appearance is lost");
         }

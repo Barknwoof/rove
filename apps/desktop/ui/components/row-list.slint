@@ -65,7 +65,8 @@ component ListRow {
                     color: Tokens.text-secondary;
                 }
                 if root.has-second-line: LabelText {
-                    width: Tokens.size-touch-target;
+                    // Room for an hour and more.
+                    width: 1.5 * Tokens.size-touch-target;
                     horizontal-alignment: end;
                     text: root.data.trailing;
                     color: Tokens.text-secondary;
@@ -85,6 +86,8 @@ component RowListBase inherits ListView {
     out property <int> current: -1;
     in property <bool> focus-ring;
     callback clicked();
+    // The current row was chosen, by a click or with the Return key.
+    callback activated();
 
     private property <length> row-height: 2 * Tokens.spacing-sm + Tokens.type-label.line-height
         + (root.has-second-line ? Tokens.spacing-xxs + Tokens.type-caption.line-height : 0px);
@@ -135,6 +138,7 @@ component RowListBase inherits ListView {
         chosen => {
             root.current = index;
             root.clicked();
+            root.activated();
         }
     }
 }
@@ -173,6 +177,8 @@ export component RowList inherits RowListBase {
                 root.go-to(0);
             } else if (event.text == Key.End) {
                 root.go-to(root.rows.length - 1);
+            } else if (event.text == Key.Return && root.current >= 0) {
+                root.activated();
             } else {
                 return reject;
             }

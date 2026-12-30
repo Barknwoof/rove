@@ -22,6 +22,7 @@ rove-testkit = { path = "crates/testkit" }
 rove-audio = { path = "crates/audio" }
 rove-engine = { path = "crates/engine" }
 rove-output = { path = "crates/output" }
+rove-local = { path = "crates/local" }
 
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

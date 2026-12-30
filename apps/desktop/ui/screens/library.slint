@@ -1,5 +1,7 @@
 import { Tokens } from "../tokens.slint";
 import { Catalogue } from "../catalogue.slint";
+import { Player } from "../player.slint";
+import { ActionButton } from "../components/action-button.slint";
 import { Section, SectionInfo } from "../sections.slint";
 import { EmptyState } from "../components/empty-state.slint";
 import { Page } from "../components/page.slint";
@@ -22,7 +24,14 @@ component EmptyScreen inherits Page {
         body: Catalogue.failed ? @tr("Your music is still there. Go to another section and come back to try again.")
             : root.not-built ? @tr("This early version shows your music under Albums, Artists and Songs.")
             : Catalogue.has-sources ? root.info.empty-body + " " + @tr("Your music sources have not brought any yet.")
-            : root.info.empty-body + " " + @tr("This early version cannot connect to a server or read local files yet.");
+            : root.info.empty-body + " " + @tr("This early version plays FLAC files from a folder. It cannot connect to a server yet.");
+    }
+    if Catalogue.known && !Catalogue.has-music: HorizontalLayout {
+        alignment: start;
+        ActionButton {
+            label: @tr("Add a music folder");
+            activated => { Player.add-folder(); }
+        }
     }
 }
 
@@ -53,6 +62,13 @@ component ListScreen {
                 rows: Catalogue.rows;
                 has-second-line: root.info.section != Section.artists;
                 has-album: root.info.section == Section.songs;
+                activated => {
+                    if (root.info.section == Section.songs) {
+                        Player.play-song(self.current);
+                    } else if (root.info.section == Section.albums) {
+                        Player.play-album(self.current);
+                    }
+                }
             }
             ScrollThumb {
                 x: parent.width - self.width;

@@ -1,0 +1,112 @@
+//! What a FLAC file says about itself.
+
+use std::fs::File;
+use std::path::Path;
+
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, TrackType};
+use symphonia::core::io::MediaSourceStream;
+use symphonia::core::meta::{MetadataOptions, StandardTag};
+
+#[derive(Debug, Default)]
+pub(crate) struct Tags {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub album_artist: Option<String>,
+    pub genres: Vec<String>,
+    pub number: Option<u32>,
+    pub disc: Option<u32>,
+    pub year: Option<i32>,
+    pub duration_ms: u64,
+    pub sample_rate_hz: Option<u32>,
+    pub bit_depth: Option<u16>,
+    pub channels: Option<u16>,
+}
+
+/// The year a date starts with, as in `1999-04-01`.
+fn year(date: &str) -> Option<i32> {
+    date.get(..4)?.parse().ok().filter(|year| *year > 0)
+}
+
+fn text(value: &str) -> Option<String> {
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+impl Tags {
+    fn take(&mut self, tag: &StandardTag) {
+        match tag {
+            StandardTag::TrackTitle(value) => self.title = text(value),
+            // Several artists come as several tags.
+            StandardTag::Artist(value) => {
+                if let Some(value) = text(value) {
+                    match &mut self.artist {
+                        Some(all) => {
+                            all.push_str(", ");
+                            all.push_str(&value);
+                        }
+                        None => self.artist = Some(value),
+                    }
+                }
+            }
+            StandardTag::Album(value) => self.album = text(value),
+            StandardTag::AlbumArtist(value) => self.album_artist = text(value),
+            StandardTag::Genre(value) => self.genres.extend(text(value)),
+            StandardTag::TrackNumber(value) => self.number = u32::try_from(*value).ok(),
+            StandardTag::DiscNumber(value) => self.disc = u32::try_from(*value).ok(),
+            StandardTag::RecordingDate(value) | StandardTag::ReleaseDate(value) => {
+                self.year = self.year.or_else(|| year(value));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `None` if the file is not audio that can be opened.
+pub(crate) fn read(path: &Path) -> Option<Tags> {
+    let stream = MediaSourceStream::new(Box::new(File::open(path).ok()?), Default::default());
+    let mut format = symphonia::default::get_probe()
+        .probe(
+            &Hint::new(),
+            stream,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .ok()?;
+    let mut tags = Tags::default();
+    let track = format.default_track(TrackType::Audio)?;
+    let params = track.codec_params.as_ref()?.audio()?;
+    tags.sample_rate_hz = params.sample_rate;
+    tags.bit_depth = params
+        .bits_per_sample
+        .and_then(|bits| u16::try_from(bits).ok());
+    tags.channels = params
+        .channels
+        .as_ref()
+        .and_then(|channels| u16::try_from(channels.count()).ok());
+    if let (Some(frames), Some(rate @ 1..)) = (track.num_frames, params.sample_rate) {
+        tags.duration_ms = frames.saturating_mul(1000) / u64::from(rate);
+    }
+    if let Some(revision) = format.metadata().skip_to_latest() {
+        for tag in &revision.media.tags {
+            if let Some(standard) = &tag.std {
+                tags.take(standard);
+            }
+        }
+    }
+    Some(tags)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::year;
+
+    #[test]
+    fn a_year_is_the_start_of_a_date() {
+        assert_eq!(year("1999-04-01"), Some(1999));
+        assert_eq!(year("2004"), Some(2004));
+        assert_eq!(year("April"), None);
+        assert_eq!(year("99"), None);
+    }
+}

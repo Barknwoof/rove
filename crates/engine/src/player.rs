@@ -25,6 +25,9 @@ where
     }
 }
 
+/// How many decoded blocks one tick passes on at most: more than the half second the device is given.
+const BLOCKS_PER_TICK: u32 = 128;
+
 #[derive(Clone, Debug)]
 pub enum Command<T> {
     /// Replaces the queue and plays from `start`.
@@ -522,7 +525,9 @@ impl<T: Send> Player<T> {
 
     fn fill(&mut self) -> bool {
         let mut worked = false;
-        loop {
+        // Bounded, because a device that takes audio as fast as it is decoded would otherwise keep the player here
+        // until the music ends, deaf to commands.
+        for _ in 0..BLOCKS_PER_TICK {
             let Some(output) = &mut self.output else {
                 return worked;
             };
@@ -569,6 +574,7 @@ impl<T: Send> Player<T> {
                 }
             }
         }
+        worked
     }
 
     /// Moves a decoded block into `block`, through the resampler if there is one.

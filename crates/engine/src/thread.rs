@@ -1,8 +1,8 @@
 //! Runs a [`Player`] on its own thread.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -17,10 +17,11 @@ const STEP: Duration = Duration::from_millis(10);
 pub struct Engine<T> {
     commands: Option<Sender<Command<T>>>,
     position_ms: Arc<AtomicU64>,
+    current: Arc<Mutex<Option<T>>>,
     thread: Option<JoinHandle<()>>,
 }
 
-impl<T: Send + 'static> Engine<T> {
+impl<T: Clone + Send + 'static> Engine<T> {
     /// Starts the thread. Events arrive on the receiver.
     pub fn start(
         backend: Box<dyn OutputBackend>,
@@ -30,6 +31,8 @@ impl<T: Send + 'static> Engine<T> {
         let (outbox, events) = channel();
         let position_ms = Arc::new(AtomicU64::new(0));
         let position = Arc::clone(&position_ms);
+        let current = Arc::new(Mutex::new(None));
+        let audible = Arc::clone(&current);
         let thread = std::thread::Builder::new()
             .name("rove-playback".to_owned())
             .spawn(move || {
@@ -44,6 +47,18 @@ impl<T: Send + 'static> Engine<T> {
                     player.tick();
                     position.store(player.position_ms().unwrap_or(0), Ordering::Relaxed);
                     for event in player.take_events() {
+                        // Before the event goes out, so that whoever hears of it can ask what it was about.
+                        match event {
+                            Event::Started(entry) => {
+                                let item =
+                                    player.queue().get(entry).map(|entry| entry.item.clone());
+                                *audible.lock().unwrap_or_else(PoisonError::into_inner) = item;
+                            }
+                            Event::Ended | Event::Stopped => {
+                                *audible.lock().unwrap_or_else(PoisonError::into_inner) = None;
+                            }
+                            _ => {}
+                        }
                         // Nobody listening is not a reason to stop the music.
                         let _ = outbox.send(event);
                     }
@@ -52,6 +67,7 @@ impl<T: Send + 'static> Engine<T> {
         let engine = Self {
             commands: Some(commands),
             position_ms,
+            current,
             thread: Some(thread),
         };
         Ok((engine, events))
@@ -62,6 +78,14 @@ impl<T: Send + 'static> Engine<T> {
         self.commands
             .as_ref()
             .is_some_and(|commands| commands.send(command).is_ok())
+    }
+
+    /// The item the device has reached, if any.
+    pub fn current(&self) -> Option<T> {
+        self.current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub fn position_ms(&self) -> u64 {

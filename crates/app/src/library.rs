@@ -2,7 +2,7 @@
 
 use rove_db::repo::{catalogue, revision, sync_state};
 use rove_db::{DbError, WriteTx};
-use rove_types::{Item, RoveError, SourceId};
+use rove_types::{Item, ItemKind, RoveError, SourceId};
 
 use crate::events::{Event, LibraryChange};
 use crate::session::Rove;
@@ -30,6 +30,36 @@ impl Rove {
                 }
                 Ok(())
             })
+        })
+    }
+
+    /// Makes the catalogue of `source` exactly these items, all or none: what is not among them is removed.
+    pub(crate) fn replace_items(
+        &self,
+        source: &SourceId,
+        items: Vec<Item>,
+    ) -> Result<(), RoveError> {
+        let source = source.clone();
+        let now = self.clock.now().duration_since(std::time::UNIX_EPOCH);
+        let now = now.map_or(0, |time| {
+            i64::try_from(time.as_millis()).unwrap_or(i64::MAX)
+        });
+        self.write_library(move |tx| {
+            let generation = sync_state::start_full(tx, &source, CATALOGUE)?;
+            catalogue::batch(tx, &source, generation, |batch| {
+                for item in &items {
+                    match item {
+                        Item::Artist(artist) => batch.artist(artist, "")?,
+                        Item::Album(album) => batch.album(album, "")?,
+                        Item::Track(track) => batch.track(track, "")?,
+                    };
+                }
+                batch.remove_stale(ItemKind::Track)?;
+                batch.remove_stale(ItemKind::Album)?;
+                batch.remove_stale(ItemKind::Artist)?;
+                Ok(())
+            })?;
+            sync_state::finish(tx, &source, CATALOGUE, now)
         })
     }
 
