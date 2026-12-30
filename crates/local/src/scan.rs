@@ -24,7 +24,10 @@ const SEPARATOR: char = '\u{1f}';
 /// Deeper than this is a loop or not a music folder.
 const DEPTH: usize = 32;
 
-/// Every `.flac` file under `folder`, in a steady order. Links to folders are not followed, so there are no loops.
+/// The endings of the files that can be played.
+const ENDINGS: [&str; 6] = ["flac", "m4a", "mp3", "oga", "ogg", "wav"];
+
+/// Every music file under `folder`, in a steady order. Links to folders are not followed, so there are no loops.
 fn files(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(folder)? {
         let Ok(entry) = entry else { continue };
@@ -40,10 +43,11 @@ fn files(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) -> std::io::Resu
                 // One folder that cannot be read must not hide the rest.
                 let _ = files(&path, depth + 1, found);
             }
-        } else if path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("flac"))
-        {
+        } else if path.extension().is_some_and(|extension| {
+            ENDINGS
+                .iter()
+                .any(|ending| extension.eq_ignore_ascii_case(ending))
+        }) {
             found.push(path);
         }
     }
@@ -126,7 +130,7 @@ impl Collector<'_> {
             year: tags.year,
             genres: tags.genres,
             format: AudioFormat {
-                codec: Some("flac".to_owned()),
+                codec: Some(tags.codec.to_owned()),
                 sample_rate_hz: tags.sample_rate_hz,
                 bit_depth: tags.bit_depth,
                 channels: tags.channels,

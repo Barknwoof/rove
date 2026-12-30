@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rove_types::{Item, SourceId};
 
@@ -55,4 +55,44 @@ fn tags_become_artists_albums_and_tracks() {
 fn a_missing_folder_is_an_error() {
     let source = SourceId::new("local1").unwrap();
     assert!(rove_local::scan(&source, &fixtures().join("nothing")).is_err());
+}
+
+#[test]
+fn every_format_is_found_with_its_tags() {
+    let music = Path::new(env!("CARGO_MANIFEST_DIR")).join("../audio/tests/fixtures/formats");
+    let source = SourceId::new("local1").unwrap();
+    let scan = rove_local::scan(&source, &music).unwrap();
+    assert_eq!(scan.unreadable, 0);
+    let mut found: Vec<_> = scan
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Track(track) => Some((
+                track.path.clone().unwrap(),
+                track.format.codec.clone().unwrap(),
+                track.title.clone(),
+                track.number,
+            )),
+            _ => None,
+        })
+        .collect();
+    found.sort();
+    let tagged = |file: &str, codec: &str| {
+        let title = "First Light".to_owned();
+        (file.to_owned(), codec.to_owned(), title, Some(1))
+    };
+    // A file without tags is named after itself.
+    let bare =
+        |file: &str, title: &str| (file.to_owned(), "pcm".to_owned(), title.to_owned(), None);
+    let expected = [
+        tagged("alac.m4a", "alac"),
+        bare("tone-24.wav", "tone-24"),
+        tagged("tone.m4a", "aac"),
+        tagged("tone.mp3", "mp3"),
+        tagged("tone.ogg", "vorbis"),
+    ];
+    // tone.wav sorts last. Whether its tags are read is left open: WAV keeps few of them.
+    assert_eq!(found[..5], expected);
+    assert_eq!(found[5].0, "tone.wav");
+    assert_eq!(found[5].1, "pcm");
 }

@@ -1,8 +1,12 @@
-//! What a FLAC file says about itself.
+//! What a music file says about itself.
 
 use std::fs::File;
 use std::path::Path;
 
+use symphonia::core::codecs::audio::AudioCodecId;
+use symphonia::core::codecs::audio::well_known::{
+    CODEC_ID_AAC, CODEC_ID_ALAC, CODEC_ID_FLAC, CODEC_ID_MP3, CODEC_ID_VORBIS,
+};
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::MediaSourceStream;
@@ -19,9 +23,31 @@ pub(crate) struct Tags {
     pub disc: Option<u32>,
     pub year: Option<i32>,
     pub duration_ms: u64,
+    pub codec: &'static str,
     pub sample_rate_hz: Option<u32>,
     pub bit_depth: Option<u16>,
     pub channels: Option<u16>,
+}
+
+/// The name of a codec that can be played. The sound in a file cannot be told from its ending: an `.ogg` file
+/// may hold Opus, which cannot be played yet.
+fn codec(id: AudioCodecId) -> Option<&'static str> {
+    Some(match id {
+        CODEC_ID_AAC => "aac",
+        CODEC_ID_ALAC => "alac",
+        CODEC_ID_FLAC => "flac",
+        CODEC_ID_MP3 => "mp3",
+        CODEC_ID_VORBIS => "vorbis",
+        // Everything else that there is a decoder for here is plain samples, as in WAV.
+        other
+            if symphonia::default::get_codecs()
+                .get_audio_decoder(other)
+                .is_some() =>
+        {
+            "pcm"
+        }
+        _ => return None,
+    })
 }
 
 /// The year a date starts with, as in `1999-04-01`.
@@ -63,7 +89,7 @@ impl Tags {
     }
 }
 
-/// `None` if the file is not audio that can be opened.
+/// `None` if the file is not audio that can be played.
 pub(crate) fn read(path: &Path) -> Option<Tags> {
     let stream = MediaSourceStream::new(Box::new(File::open(path).ok()?), Default::default());
     let mut format = symphonia::default::get_probe()
@@ -77,6 +103,7 @@ pub(crate) fn read(path: &Path) -> Option<Tags> {
     let mut tags = Tags::default();
     let track = format.default_track(TrackType::Audio)?;
     let params = track.codec_params.as_ref()?.audio()?;
+    tags.codec = codec(params.codec)?;
     tags.sample_rate_hz = params.sample_rate;
     tags.bit_depth = params
         .bits_per_sample

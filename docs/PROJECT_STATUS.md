@@ -44,13 +44,13 @@ Started on 2026-12-29. Screen reader checks do not hold it up (owner's decision)
 | Gapless joins, play queue with repeat and shuffle | Done, tested |
 | Playback engine and desktop output (shared mode, default device) | Done, tested against a virtual device; on Linux the output was captured from an ALSA file device and matches the file. **Not heard on real hardware** |
 | Resampling when the device refuses a rate or the next track has another, dither to 16 bits, volume | Done, tested on a virtual device |
-| Reading a music folder (FLAC and its tags) | Done, tested on small sample files. Read again at each start of the desktop app |
+| MP3, AAC-LC, ALAC, WAV and Vorbis | Done, tested on half-second samples. Known gap: the silence an AAC encoder adds is not cut, so AAC albums do not join without a gap |
+| Reading a music folder (music files and their tags) | Done, tested on small sample files. Read again at each start of the desktop app |
 | Queue and place in the track kept between runs, paused on return | Done, tested against a virtual device |
 | Desktop: add a folder, play from Songs or Albums, playback bar with seek and volume | Done, tested against a virtual device; seen once in a Linux window on a virtual display. The folder dialog itself has not been opened |
 | Trying it | `cargo run --release -p rove-desktop`, then Add a music folder. Or `cargo run --release -p rove-desktop --example play -- one.flac two.flac` for the engine alone |
 
-Not done: the signal path, device choice, the *Match track* setting, watching folders for changes, formats
-other than FLAC, spikes S3 (Opus) and S4, the 20,000-file budget for reading a folder.
+Not done: the signal path, device choice, the *Match track* setting, watching folders for changes, Opus, spikes S3 (Opus) and S4, the 20,000-file budget for reading a folder.
 
 ### Untested
 The owner said on 2026-12-29 to skip their own testing. These are **untested, not passed**: playback heard on real

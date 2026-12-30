@@ -1,4 +1,4 @@
-//! Turns a FLAC stream into integer samples, exactly, and seeks to a given frame.
+//! Turns an audio stream into integer samples and seeks to a given frame. For lossless formats both are exact.
 
 use std::io::{Seek, SeekFrom};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -63,6 +63,8 @@ pub struct Decoder {
     target: u64,
     sought: bool,
     broken: bool,
+    /// The reader has run out of packets.
+    ended: bool,
 }
 
 impl Decoder {
@@ -84,7 +86,8 @@ impl Decoder {
             channels: channels
                 .and_then(|count| u16::try_from(count).ok())
                 .ok_or(DecodeError::Unsupported)?,
-            bits_per_sample: params.bits_per_sample.ok_or(DecodeError::Unsupported)?,
+            // Lossy formats have no depth of their own; what they decode to is as fine as it gets.
+            bits_per_sample: params.bits_per_sample.unwrap_or(32),
             frames: track.num_frames,
         };
         let mut options = AudioDecoderOptions::default();
@@ -100,6 +103,7 @@ impl Decoder {
             target: 0,
             sought: false,
             broken: false,
+            ended: false,
         })
     }
 
@@ -119,6 +123,7 @@ impl Decoder {
         loop {
             let format = self.format.as_mut().ok_or(DecodeError::Seek)?;
             let Some(packet) = format.next_packet()? else {
+                self.ended = true;
                 block.clear();
                 return match self.info.frames {
                     Some(frames) if self.position < frames => Err(DecodeError::Truncated),
@@ -128,7 +133,8 @@ impl Decoder {
             if packet.track_id != self.track {
                 continue;
             }
-            let start = u64::try_from(packet.pts.get()).map_err(|_| DecodeError::Corrupt)?;
+            // Before zero lies what the encoder put in front of the audio, which the codec has cut off already.
+            let start = u64::try_from(packet.pts.get()).unwrap_or(0);
             let end = self.decode(&packet, block)? as u64 + start;
             if end <= self.target {
                 continue;
@@ -172,6 +178,7 @@ impl Decoder {
             .seek(SeekFrom::Start(0))
             .map_err(|_| DecodeError::Seek)?;
         self.format = Some(probe(stream)?);
+        self.ended = false;
         Ok(())
     }
 
@@ -185,6 +192,10 @@ impl Decoder {
             ts: Timestamp::new(ts),
             track_id: self.track,
         };
+        // The MP4 reader of Symphonia 0.6.1 cannot be used again once it has run out, so it is made anew.
+        if self.ended {
+            self.rewind()?;
+        }
         let format = self.format.as_mut().ok_or(DecodeError::Seek)?;
         // The FLAC reader of Symphonia 0.6.1 can run past the end of a short file while it searches (spike S3).
         // Decoding up to the position is slower but exact.
