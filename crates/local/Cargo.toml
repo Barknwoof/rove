@@ -10,7 +10,7 @@ workspace = true
 
 [dependencies]
 rove-types = { workspace = true }
-symphonia = { version = "0.6.1", default-features = false, features = ["flac"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "alac", "flac", "id3v2", "isomp4", "mp3", "ogg", "pcm", "vorbis", "wav"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

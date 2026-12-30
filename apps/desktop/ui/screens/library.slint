@@ -24,7 +24,7 @@ component EmptyScreen inherits Page {
         body: Catalogue.failed ? @tr("Your music is still there. Go to another section and come back to try again.")
             : root.not-built ? @tr("This early version shows your music under Albums, Artists and Songs.")
             : Catalogue.has-sources ? root.info.empty-body + " " + @tr("Your music sources have not brought any yet.")
-            : root.info.empty-body + " " + @tr("This early version plays FLAC files from a folder. It cannot connect to a server yet.");
+            : root.info.empty-body + " " + @tr("This early version plays music files from a folder. It cannot connect to a server yet.");
     }
     if Catalogue.known && !Catalogue.has-music: HorizontalLayout {
         alignment: start;
