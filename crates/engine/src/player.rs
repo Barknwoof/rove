@@ -41,6 +41,13 @@ pub enum Command<T> {
     /// Restarts the track after its first three seconds, otherwise goes to the one before.
     Previous,
     SeekMs(u64),
+    /// Replaces the queue without playing: paused at `position_ms` in the entry at `start`. The device is not
+    /// opened until Resume.
+    Load {
+        items: Vec<T>,
+        start: usize,
+        position_ms: u64,
+    },
     AddNext(Vec<T>),
     AddLast(Vec<T>),
     SetRepeat(Repeat),
@@ -54,6 +61,8 @@ pub enum Command<T> {
 pub enum Event {
     /// The device has reached this entry.
     Started(EntryId),
+    /// This entry is the current one, and nothing of it has been heard yet because playback is paused.
+    Loaded(EntryId),
     Paused,
     Resumed,
     Stopped,
@@ -155,7 +164,10 @@ impl<T: Send> Player<T> {
 
     /// How far into the audible track the device is.
     pub fn position_ms(&self) -> Option<u64> {
-        let output = self.output.as_ref()?;
+        // Without a device, the place that Resume would start from.
+        let Some(output) = self.output.as_ref() else {
+            return self.marks.front().map(|mark| mark.start_ms);
+        };
         let consumed = output.feed.consumed();
         let mark = self
             .marks
@@ -189,6 +201,25 @@ impl<T: Send> Player<T> {
                 self.play_current(0);
             }
             Command::SeekMs(position) => self.seek(position),
+            Command::Load {
+                items,
+                start,
+                position_ms,
+            } => {
+                self.stop();
+                self.queue.replace(items, start);
+                self.failures = 0;
+                self.paused = true;
+                if let Some(entry) = self.queue.current().map(|entry| entry.id) {
+                    self.marks.push_back(Mark {
+                        at: 0,
+                        entry,
+                        start_ms: position_ms,
+                        announced: true,
+                    });
+                    self.events.push(Event::Loaded(entry));
+                }
+            }
             Command::AddNext(items) => {
                 self.queue.add_next(items);
                 self.prepare_next();
@@ -346,6 +377,10 @@ impl<T: Send> Player<T> {
                 self.sequence = Some(Sequence::new(decoder));
                 self.decoding = Some(id);
                 self.mark(id, start_ms);
+                // A paused device reaches nothing, so whoever shows the track is told now.
+                if self.paused {
+                    self.events.push(Event::Loaded(id));
+                }
                 self.prepare_next();
             }
             Err(error) => self.pass_over(id, error),

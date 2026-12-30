@@ -85,3 +85,36 @@ fn a_folder_that_cannot_be_read_is_said_and_not_kept() {
     assert!(has_label(&window, "That folder could not be read."));
     assert!(window.core().rove().sources().unwrap().is_empty());
 }
+
+#[test]
+fn the_last_queue_is_back_after_a_restart() {
+    let music = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/local/tests/music");
+    PICKED.set(Some(music));
+    let folder = Rc::new(tempfile::tempdir().unwrap());
+    let window = open_in(&folder);
+    window.global::<Sections>().set_current(Section::Songs);
+    settle();
+    press_button(&window, "Add a music folder");
+    window.global::<Catalogue>().invoke_changed();
+    settle();
+    with_role(&window, AccessibleRole::ListItem)[16].invoke_accessible_default_action();
+    settle();
+    hear(&window, "Second Wind");
+    drop(window);
+
+    let window = open_in(&folder);
+    let start = Instant::now();
+    while !window.global::<Player>().get_active() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "nothing came back"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(250));
+    }
+    let player = window.global::<Player>();
+    assert_eq!(player.get_title(), "Second Wind");
+    assert!(player.get_paused());
+    press_button(&window, "Play");
+    hear(&window, "Second Wind");
+}

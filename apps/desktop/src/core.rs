@@ -149,6 +149,10 @@ impl Core {
             tracing::error!(%error, "playback cannot be prepared");
             StartError::Other
         })?;
+        // Without it the program starts with nothing queued, which is no reason not to start.
+        if let Err(error) = playback.restore() {
+            tracing::warn!(%error, "the last queue could not be brought back");
+        }
         Ok(Self {
             rove,
             playback: Arc::new(playback),
@@ -237,6 +241,18 @@ impl Core {
             .run_blocking(move |rove| rove.add_music_folder(&folder))
     }
 
+    pub fn rescan_music_folders(
+        &self,
+    ) -> impl Future<Output = Result<FolderScan, RoveError>> + 'static {
+        self.rove.run_blocking(Rove::rescan_music_folders)
+    }
+
+    /// Stores how far playback has come, in the background.
+    pub fn save_place(&self) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        let playback = Arc::clone(&self.playback);
+        self.rove.run_blocking(move |_| playback.save_place())
+    }
+
     pub fn play(&self, from: PlayFrom) -> impl Future<Output = Result<(), RoveError>> + 'static {
         let playback = Arc::clone(&self.playback);
         self.rove.run_blocking(move |_| playback.play(from))
@@ -272,6 +288,9 @@ impl Core {
 
     /// Stops playing, stores what is still waiting and closes the library.
     pub fn close(&self) {
+        if let Err(error) = self.playback.save_place() {
+            tracing::error!(%error, "the place in the queue is lost");
+        }
         self.playback.stop();
         if let Err(error) = self.saving.store(&self.rove) {
             tracing::error!(%error, "the last change of the appearance is lost");

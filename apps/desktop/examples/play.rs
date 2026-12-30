@@ -42,7 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("resampling {from_hz} Hz to {to_hz} Hz");
             }
             Event::Ended => break,
-            Event::Paused | Event::Resumed | Event::Stopped => {}
+            Event::Loaded(_) | Event::Paused | Event::Resumed | Event::Stopped => {}
         }
     }
     Ok(())

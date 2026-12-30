@@ -13,6 +13,8 @@ use crate::ui::{FolderState, MainWindow, PlayTrouble, Player};
 
 /// How often the bar is brought up to date.
 const TICK: Duration = Duration::from_millis(200);
+/// Every how many ticks the place in the queue is stored, so that little of it is lost if the program is killed.
+const SAVE_EVERY: u32 = 25;
 
 /// Connects the bar. It is brought up to date for as long as the returned timer lives.
 pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Timer {
@@ -59,14 +61,28 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Timer {
         }
     });
 
+    rescan(window, core, spawn);
+
     let timer = Timer::default();
     let weak = window.as_weak();
     let shared = Rc::clone(core);
+    let mut ticks = 0;
     timer.start(TimerMode::Repeated, TICK, move || {
         if let Some(window) = weak.upgrade() {
             show(&window.global::<Player>(), &shared);
         }
+        ticks = (ticks + 1) % SAVE_EVERY;
+        if ticks == 0 {
+            let saved = shared.save_place();
+            spawn(Box::pin(async move {
+                if let Err(error) = saved.await {
+                    tracing::warn!(%error, "the place in the queue was not stored");
+                }
+            }));
+        }
     });
+    // What the last run left, without waiting for the first tick.
+    show(&window.global::<Player>(), core);
     timer
 }
 
@@ -102,6 +118,29 @@ fn add_folder(window: &Weak<MainWindow>, core: &Rc<Core>, spawn: Spawn) {
                 tracing::error!(%error, "a folder could not be read");
                 player.set_folder(FolderState::Failed);
             }
+        }
+    }));
+}
+
+/// Reads the folders again, so that what changed while the program was closed is shown.
+fn rescan(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
+    let player = window.global::<Player>();
+    player.set_folder(FolderState::Reading);
+    let read = core.rescan_music_folders();
+    let window = window.as_weak();
+    spawn(Box::pin(async move {
+        let read = read.await;
+        let Some(window) = window.upgrade() else {
+            return;
+        };
+        let player = window.global::<Player>();
+        match read {
+            Ok(scan) => {
+                player.set_unreadable(i32::try_from(scan.unreadable).unwrap_or(i32::MAX));
+                player.set_folder(FolderState::Idle);
+            }
+            // The log says which. What is known of it stays.
+            Err(_) => player.set_folder(FolderState::Failed),
         }
     }));
 }

@@ -40,10 +40,7 @@ impl Rove {
         items: Vec<Item>,
     ) -> Result<(), RoveError> {
         let source = source.clone();
-        let now = self.clock.now().duration_since(std::time::UNIX_EPOCH);
-        let now = now.map_or(0, |time| {
-            i64::try_from(time.as_millis()).unwrap_or(i64::MAX)
-        });
+        let now = self.now_ms();
         self.write_library(move |tx| {
             let generation = sync_state::start_full(tx, &source, CATALOGUE)?;
             catalogue::batch(tx, &source, generation, |batch| {
@@ -60,6 +57,14 @@ impl Rove {
                 Ok(())
             })?;
             sync_state::finish(tx, &source, CATALOGUE, now)
+        })
+    }
+
+    /// The time, as the database stores it.
+    pub(crate) fn now_ms(&self) -> i64 {
+        let since = self.clock.now().duration_since(std::time::UNIX_EPOCH);
+        since.map_or(0, |time| {
+            i64::try_from(time.as_millis()).unwrap_or(i64::MAX)
         })
     }
 
