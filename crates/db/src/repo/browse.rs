@@ -110,12 +110,24 @@ const ARTIST: &str = "SELECT s.uid, r.remote_id, w.origin_ref, r.id, r.identity_
   FROM artist r JOIN source s ON s.id = r.source_id
   LEFT JOIN artwork w ON w.id = r.artwork_id AND w.origin = 'source:' || s.uid";
 
-pub fn tracks(conn: &Connection, order: TrackOrder, page: Page) -> Result<Rows<TrackRow>, DbError> {
-    let order = match order {
+fn track_order(order: TrackOrder) -> &'static str {
+    match order {
         TrackOrder::Title => "t.sort_title, t.id",
         TrackOrder::RecentlyAdded => "t.added_ms DESC, t.id DESC",
-    };
-    paged(conn, "track t", TRACK, order, page, read_track)
+    }
+}
+
+pub fn tracks(conn: &Connection, order: TrackOrder, page: Page) -> Result<Rows<TrackRow>, DbError> {
+    paged(conn, "track t", TRACK, track_order(order), page, read_track)
+}
+
+/// The whole list that [`tracks`] pages through, in one go, for playing it.
+pub fn all_tracks(conn: &Connection, order: TrackOrder) -> Result<Vec<TrackRow>, DbError> {
+    let mut query = conn.prepare_cached(&format!(
+        "{TRACK} WHERE t.source_id IN (SELECT id FROM source WHERE enabled = 1) ORDER BY {}",
+        track_order(order)
+    ))?;
+    Ok(query.query_map([], read_track)?.collect::<Result<_, _>>()?)
 }
 
 pub fn albums(conn: &Connection, order: AlbumOrder, page: Page) -> Result<Rows<AlbumRow>, DbError> {

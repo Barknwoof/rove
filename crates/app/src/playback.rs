@@ -328,21 +328,7 @@ impl Rove {
                     };
                     (tracks, 0)
                 }
-                PlayFrom::Songs { order, row } => {
-                    let mut all: Vec<TrackRow> = Vec::new();
-                    loop {
-                        let page = Page {
-                            offset: u32::try_from(all.len()).unwrap_or(u32::MAX),
-                            limit: browse::MAX_PAGE,
-                        };
-                        let rows = browse::tracks(conn, order, page)?.rows;
-                        if rows.is_empty() {
-                            break;
-                        }
-                        all.extend(rows);
-                    }
-                    (all, row as usize)
-                }
+                PlayFrom::Songs { order, row } => (browse::all_tracks(conn, order)?, row as usize),
             })
         })?;
         let mut items = Vec::new();

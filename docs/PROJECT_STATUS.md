@@ -50,7 +50,21 @@ Started on 2026-12-29. Screen reader checks do not hold it up (owner's decision)
 | Desktop: add a folder, play from Songs or Albums, playback bar with seek and volume | Done, tested against a virtual device; seen once in a Linux window on a virtual display. The folder dialog itself has not been opened |
 | Trying it | `cargo run --release -p rove-desktop`, then Add a music folder. Or `cargo run --release -p rove-desktop --example play -- one.flac two.flac` for the engine alone |
 
-Not done: the signal path, device choice, the *Match track* setting, watching folders for changes, Opus, spikes S3 (Opus) and S4, the 20,000-file budget for reading a folder.
+Not done: the signal path, device choice, the *Match track* setting, watching folders for changes, Opus, spikes S3 (Opus) and S4.
+
+### A 20,000-file library
+Measured on 2026-12-30 in a 4-core Linux cloud container, release build without LTO, on small generated FLAC files that
+were already in the system's file cache. A real disk and real files will be slower.
+
+| Measure | Result | Target |
+|---|---|---|
+| First reading of the folder | 2.0 s | none set |
+| Reading it again, nothing changed | 4.1 s, in the background at each start | none set |
+| Page of 200 songs, 95th percentile, in the core | 15.5 ms. **Over** | 10 ms |
+| Click a song to the device being opened | 57 ms (1.3 s before the song list was read in one query) | 150 ms to sound |
+| Bringing back a queue of 20,000 | 125 ms | part of the 1.5 s launch |
+
+Not measured with this library: scrolling frame times and memory.
 
 ### Untested
 The owner said on 2026-12-29 to skip their own testing. These are **untested, not passed**: playback heard on real
