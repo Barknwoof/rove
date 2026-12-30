@@ -29,4 +29,9 @@ A web search on 2026-12-29 found no Symphonia issue for either fault. **Neither 
 
 ## Not covered
 - `opus-rs` against the official Opus test vectors.
+
+## Opus so far
+On 2026-12-30, `opus-rs` 0.1.42 and libopus (through `ffmpeg`) decoded the same three generated files (stereo 128 kbit/s,
+mono 32 kbit/s, mono speech 16 kbit/s, 3 s each, 151 packets) with no errors and 87 to 90 dB of signal against the
+difference. That is a first look and not the pass the decision asks for: the official vectors are still to be run.
 - The owner's own files, and block sizes or predictor shapes that neither encoder produced.

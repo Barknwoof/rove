@@ -52,7 +52,7 @@ Started on 2026-12-29. Screen reader checks do not hold it up (owner's decision)
 | Watching music folders for changes (desktop) | Done, tested on Linux. The whole folder is read again after a change. macOS and Windows are left to CI |
 | Trying it | `cargo run --release -p rove-desktop`, then Add a music folder. Or `cargo run --release -p rove-desktop --example play -- one.flac two.flac` for the engine alone |
 
-Not done: the *Match track* setting, Opus, spikes S3 (Opus) and S4.
+Not done: the *Match track* setting, Opus (waiting for the official test vectors, see spikes/S3). Spike S4 was not run: it needs a phone.
 
 ### A 20,000-file library
 Measured on 2026-12-30 in a 4-core Linux cloud container, release build without LTO, on small generated FLAC files that
