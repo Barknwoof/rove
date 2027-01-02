@@ -1,12 +1,13 @@
 //! A small Subsonic server with real sound in it. Each test file uses only part of it.
 #![allow(dead_code)]
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use rove_app::NewServer;
 use rove_types::Secret;
@@ -33,8 +34,26 @@ struct State {
     plays: Mutex<Vec<(String, i64)>>,
     playlists: Mutex<Vec<Playlist>>,
     playlist_reads: AtomicUsize,
+    /// How long the next answers with the songs of a playlist are held back.
+    playlist_waits: Mutex<VecDeque<Duration>>,
+    play_answer: Mutex<PlayAnswer>,
+    play_tries: AtomicUsize,
+    /// Answers this endpoint with a page that no Subsonic server would send.
+    garbled: Mutex<Option<&'static str>>,
     /// Where each request for a song began.
     streams: Mutex<Vec<u64>>,
+}
+
+/// What happens to the answer once a play was counted.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum PlayAnswer {
+    #[default]
+    Sent,
+    Lost,
+    /// The login is refused, and nothing counted.
+    Refused,
+    /// Comes too late for everyone.
+    Held,
 }
 
 struct Playlist {
@@ -152,6 +171,23 @@ impl Server {
         self.state.playlist_reads.load(Ordering::SeqCst)
     }
 
+    pub fn hold_playlist_reads(&self, waits: &[Duration]) {
+        self.state.playlist_waits.lock().unwrap().extend(waits);
+    }
+
+    pub fn answer_plays(&self, answer: PlayAnswer) {
+        *self.state.play_answer.lock().unwrap() = answer;
+    }
+
+    /// How often a play was reported, also if it was not understood.
+    pub fn play_tries(&self) -> usize {
+        self.state.play_tries.load(Ordering::SeqCst)
+    }
+
+    pub fn garble(&self, endpoint: Option<&'static str>) {
+        *self.state.garbled.lock().unwrap() = endpoint;
+    }
+
     pub fn stars(&self) -> Vec<String> {
         self.state.stars.lock().unwrap().iter().cloned().collect()
     }
@@ -223,6 +259,13 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
     if state.only_streams.load(Ordering::SeqCst) && endpoint != "stream" {
         return Ok(());
     }
+    if endpoint == "scrobble" {
+        state.play_tries.fetch_add(1, Ordering::SeqCst);
+    }
+    if *state.garbled.lock().unwrap() == Some(endpoint) {
+        return stream
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 6\r\nconnection: close\r\n\r\n<html>");
+    }
 
     if endpoint == "stream" && !state.refuses.load(Ordering::SeqCst) {
         let whole = &songs[value("id")[2..].parse::<usize>().unwrap()].1;
@@ -293,8 +336,19 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
         }
         "scrobble" if !state.refuses.load(Ordering::SeqCst) && value("submission") == "true" => {
             let play = (value("id").to_owned(), value("time").parse().unwrap());
-            state.plays.lock().unwrap().push(play);
-            json!({})
+            let answer = *state.play_answer.lock().unwrap();
+            if answer != PlayAnswer::Refused {
+                state.plays.lock().unwrap().push(play);
+            }
+            match answer {
+                PlayAnswer::Refused => json!({"error": {"code": 40, "message": "no"}}),
+                PlayAnswer::Sent => json!({}),
+                PlayAnswer::Lost => return Ok(()),
+                PlayAnswer::Held => {
+                    std::thread::sleep(Duration::from_secs(60));
+                    return Ok(());
+                }
+            }
         }
         // Only the first song has any.
         "getLyricsBySongId" if value("id") == "so0" => json!({"lyricsList": {"structuredLyrics": [
@@ -310,11 +364,16 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
             json!({"playlists": {"playlist": all}})
         }
         "getPlaylist" => {
-            state.playlist_reads.fetch_add(1, Ordering::SeqCst);
             let at = value("id")[2..].parse::<usize>().unwrap();
-            let playlist = &state.playlists.lock().unwrap()[at];
-            let mut answer = playlist.header(at);
-            answer["entry"] = playlist.songs.iter().map(|at| song(*at)).collect();
+            let answer = {
+                let playlist = &state.playlists.lock().unwrap()[at];
+                let mut answer = playlist.header(at);
+                answer["entry"] = playlist.songs.iter().map(|at| song(*at)).collect();
+                answer
+            };
+            let wait = state.playlist_waits.lock().unwrap().pop_front();
+            state.playlist_reads.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(wait.unwrap_or_default());
             json!({"playlist": answer})
         }
         "createPlaylist" | "updatePlaylist" | "deletePlaylist" => {

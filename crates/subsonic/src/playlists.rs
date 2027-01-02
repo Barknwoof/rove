@@ -1,5 +1,6 @@
 //! Playlists kept on the server.
 
+use rove_net::Request;
 use rove_provider::{ErrorKind, Fut, PlaylistEdit, Playlists, ProviderError};
 use rove_types::{ItemKey, ItemKind, Playlist, Track};
 
@@ -8,6 +9,8 @@ use crate::{SubsonicProvider, map, wire};
 
 /// Without forms, the songs travel in the address, which servers and proxies cut off at about 8 kB.
 const SONGS_PER_ADDRESS: usize = 100;
+/// The songs of a playlist come in one answer, and one song takes more than a kilobyte.
+const MAX_PLAYLIST_BYTES: u64 = 64 * 1024 * 1024;
 
 impl SubsonicProvider {
     fn header(&self, from: wire::Playlist) -> Option<Playlist> {
@@ -21,14 +24,40 @@ impl SubsonicProvider {
     }
 
     async fn playlist_tracks(&self, playlist: &ItemKey) -> Result<Vec<Track>, ProviderError> {
-        self.check_playlist(playlist)?;
-        let parameters = [("id", &*playlist.remote_id)];
-        let reply = self.client.call("getPlaylist", &parameters).await?;
-        let found = reply.playlist.ok_or(bad("no playlist in the answer"))?;
-        let songs = found.entry.into_iter();
+        let songs = self.entries(playlist).await?.into_iter();
         Ok(songs
             .filter_map(|song| map::track(self.source(), song))
             .collect())
+    }
+
+    /// All that the server has in a playlist, also what is not music.
+    async fn entries(&self, playlist: &ItemKey) -> Result<Vec<wire::Song>, ProviderError> {
+        self.check_playlist(playlist)?;
+        let parameters = [("id", &*playlist.remote_id)];
+        // Fresh, because it is read again after each change.
+        let adjust = |request: Request| request.max_bytes(MAX_PLAYLIST_BYTES).fresh();
+        let reply = (self.client)
+            .call_with("getPlaylist", &parameters, adjust)
+            .await?;
+        let found = reply.playlist.ok_or(bad("no playlist in the answer"))?;
+        Ok(found.entry)
+    }
+
+    /// The server counts what [`Playlists::tracks`] leaves out as well.
+    async fn places_there(
+        &self,
+        playlist: &ItemKey,
+        places: &[u32],
+    ) -> Result<Vec<u32>, ProviderError> {
+        if places.is_empty() {
+            return Ok(Vec::new());
+        }
+        let entries = (0..).zip(self.entries(playlist).await?);
+        let tracks = entries.filter(|(_, song)| map::is_track(song));
+        let tracks: Vec<u32> = tracks.map(|(place, _)| place).collect();
+        let there = places.iter().map(|place| tracks.get(*place as usize));
+        let there: Option<Vec<u32>> = there.map(Option::<&u32>::copied).collect();
+        there.ok_or(ErrorKind::NotFound.into())
     }
 
     async fn create_playlist(
@@ -60,6 +89,7 @@ impl SubsonicProvider {
     ) -> Result<(), ProviderError> {
         self.check_playlist(playlist)?;
         self.check_tracks(&edit.append)?;
+        let places = self.places_there(playlist, &edit.remove).await?;
         let id = &*playlist.remote_id;
         let header = [("name", &edit.name), ("comment", &edit.comment)];
         let header = header
@@ -70,17 +100,25 @@ impl SubsonicProvider {
             let parameters = [&[("playlistId", id)], &*header].concat();
             self.update(&parameters).await?;
         }
+        self.remove_places(playlist, places).await?;
+        self.append(playlist, &edit.append).await
+    }
+
+    async fn remove_places(
+        &self,
+        playlist: &ItemKey,
+        mut places: Vec<u32>,
+    ) -> Result<(), ProviderError> {
         // From the end, so that what is left keeps its position between two requests.
-        let mut places = edit.remove;
         places.sort_unstable_by(|a, b| b.cmp(a));
         places.dedup();
         let places: Vec<_> = places.iter().map(u32::to_string).collect();
         for part in places.chunks(self.songs_at_once().await?) {
-            let mut parameters = vec![("playlistId", id)];
+            let mut parameters = vec![("playlistId", &*playlist.remote_id)];
             parameters.extend(part.iter().map(|place| ("songIndexToRemove", &**place)));
             self.update(&parameters).await?;
         }
-        self.append(playlist, &edit.append).await
+        Ok(())
     }
 
     async fn replace_playlist(
@@ -92,12 +130,8 @@ impl SubsonicProvider {
         self.check_tracks(tracks)?;
         if tracks.is_empty() {
             // Servers take a list without songs for "leave them as they are".
-            let count = self.playlist_tracks(playlist).await?.len();
-            let edit = PlaylistEdit {
-                remove: (0..).take(count).collect(),
-                ..PlaylistEdit::default()
-            };
-            return self.edit_playlist(playlist, edit).await;
+            let count = self.entries(playlist).await?.len();
+            return (self.remove_places(playlist, (0..).take(count).collect())).await;
         }
         let (first, rest) = tracks.split_at(self.songs_at_once().await?.min(tracks.len()));
         let mut parameters = vec![("playlistId", &*playlist.remote_id)];

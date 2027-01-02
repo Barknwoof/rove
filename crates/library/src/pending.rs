@@ -106,6 +106,15 @@ pub fn add_play(tx: &WriteTx<'_>, play: &PlayReport) -> Result<(), DbError> {
     pending::put(tx, &play.track.source, &pending_play(play))
 }
 
+/// Notes a play again that the source did not take.
+pub fn play_again(tx: &WriteTx<'_>, play: &PlayReport) -> Result<(), DbError> {
+    // The source can have been removed meanwhile.
+    if sources::get(tx, &play.track.source)?.is_some() {
+        add_play(tx, play)?;
+    }
+    Ok(())
+}
+
 /// The plays that the source has not been told yet, oldest first.
 pub fn plays_waiting(conn: &Connection, source: &SourceId) -> Result<Vec<PlayReport>, DbError> {
     let all = pending::list(conn, source)?.into_iter();
@@ -116,7 +125,10 @@ pub fn plays_waiting(conn: &Connection, source: &SourceId) -> Result<Vec<PlayRep
             started_ms: started.parse().ok()?,
         })
     });
-    Ok(plays.collect())
+    let mut plays: Vec<_> = plays.collect();
+    // One that was noted again comes last in the table.
+    plays.sort_by_key(|play| play.started_ms);
+    Ok(plays)
 }
 
 /// The source knows the play, or will never take it.

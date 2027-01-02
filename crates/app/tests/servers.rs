@@ -16,7 +16,7 @@ use rove_app::{
     NowPlaying, PlayFrom, PlayProblem, Playback, Rove, SearchLimits, Synced, TrackOrder, ViewKind,
     Wanted,
 };
-use rove_types::{ErrorKind, RoveError};
+use rove_types::{ErrorKind, RoveError, Secret};
 use server::Server;
 use speaker::{Speaker, hear};
 
@@ -253,4 +253,39 @@ fn a_cover_is_kept_while_the_server_is_away_and_goes_with_it() {
     assert!(wait(rove.artwork(cover.clone(), 65)).is_err());
     rove.remove_source(&id).unwrap();
     assert!(wait(rove.artwork(cover, 64)).is_err());
+}
+
+#[test]
+fn reading_again_signs_in_again_after_a_refusal() {
+    let bench = Bench::new();
+    let server = Server::start(&FILES);
+    let rove = bench.open();
+    let id = wait(rove.add_server(rove.new_operation(), server.login(PASSWORD))).unwrap();
+    let read = || {
+        let run = rove.sync_source(rove.new_operation(), id.clone(), Wanted::Everything);
+        wait(run)
+    };
+    read().unwrap();
+    server.refuse(true);
+    assert!(read().is_err());
+    server.refuse(false);
+    read().unwrap();
+}
+
+#[test]
+fn a_login_changed_while_the_old_one_is_read_is_used() {
+    let bench = Bench::new();
+    let server = Server::start(&FILES);
+    let rove = bench.open();
+    let id = wait(rove.add_server(rove.new_operation(), server.login("old"))).unwrap();
+    let (other, source) = (Arc::clone(&rove), id.clone());
+    *bench.secrets.after_read.lock().unwrap() = Some(Box::new(move || {
+        let new = Some(Secret::new("new".to_owned()));
+        other.set_source_credential(&source, new).unwrap();
+    }));
+    for _ in 0..2 {
+        wait(rove.check_source(rove.new_operation(), id.clone())).unwrap();
+    }
+    let last = bench.secrets.last_read.lock().unwrap().clone();
+    assert_eq!(last.as_deref(), Some(&b"new"[..]));
 }

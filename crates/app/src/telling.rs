@@ -1,6 +1,6 @@
 //! What a source is told: favourites, which are stored here at once, and plays. Both wait until it can be reached.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,11 +19,22 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 /// Reading a source and telling it something take turns. Otherwise a page that was read before the source knew of a
 /// change could be stored after the change is no longer remembered as untold, and undo it here.
 #[derive(Default)]
-pub(crate) struct Turns(Mutex<HashMap<SourceId, Arc<tokio::sync::Mutex<()>>>>);
+pub(crate) struct Turns {
+    sources: Mutex<HashMap<SourceId, Arc<tokio::sync::Mutex<()>>>>,
+    playlists: Mutex<HashMap<SourceId, Arc<ChangedPlaylists>>>,
+}
+
+/// The playlists that Rove changed since the run that reads them began. Locked during each change, because the place of
+/// a song is only right until the next one. A run only locks it to store what it read, so a change never waits for it.
+pub(crate) type ChangedPlaylists = tokio::sync::Mutex<HashSet<ItemKey>>;
 
 impl Turns {
     pub(crate) fn of(&self, source: &SourceId) -> Arc<tokio::sync::Mutex<()>> {
-        Arc::clone(lock(&self.0).entry(source.clone()).or_default())
+        Arc::clone(lock(&self.sources).entry(source.clone()).or_default())
+    }
+
+    pub(crate) fn playlists_of(&self, source: &SourceId) -> Arc<ChangedPlaylists> {
+        Arc::clone(lock(&self.playlists).entry(source.clone()).or_default())
     }
 }
 
@@ -143,8 +154,9 @@ impl Rove {
         Ok(Told::Everything)
     }
 
-    /// A play that is told twice counts twice. So the server is greeted first, and an unclear answer after that is
-    /// taken for a yes.
+    /// A play that is told twice counts twice. So each is forgotten before it is told, and only noted again if the
+    /// server surely did not count it. An unclear answer, closing or a crash can cost that one play. The server is
+    /// greeted first, now and after an unclear answer, so that it is not more than one.
     async fn tell_plays(
         self: &Arc<Self>,
         id: &SourceId,
@@ -156,25 +168,32 @@ impl Rove {
             return Ok(told(error.kind).unwrap_or(Told::GivenUp));
         }
         for play in plays {
+            let told_now = play.clone();
+            self.in_background(move |rove| {
+                Ok(rove.db.write(move |tx| pending::play_done(tx, &told_now))?)
+            })
+            .await?;
             let answer = match provider.features().play_reports {
                 Some(reports) => reports.submit(std::slice::from_ref(&play)).await,
                 None => Err(ErrorKind::Unsupported.into()),
             };
-            if let Err(error) = answer {
-                tracing::warn!(source = %id, %error, "a source did not take a play");
-                match error.kind {
-                    ErrorKind::Timeout | ErrorKind::BadResponse => {}
-                    kind => {
-                        if let Some(told) = told(kind) {
-                            return Ok(told);
-                        }
-                    }
-                }
+            let Err(error) = answer else {
+                continue;
+            };
+            tracing::warn!(source = %id, %error, "a source did not take a play");
+            let Some(told) = told(error.kind) else {
+                continue;
+            };
+            if !matches!(
+                error.kind,
+                ErrorKind::Timeout | ErrorKind::BadResponse | ErrorKind::ServerFault
+            ) {
+                self.in_background(move |rove| {
+                    Ok(rove.db.write(move |tx| pending::play_again(tx, &play))?)
+                })
+                .await?;
             }
-            self.in_background(move |rove| {
-                Ok(rove.db.write(move |tx| pending::play_done(tx, &play))?)
-            })
-            .await?;
+            return Ok(told);
         }
         Ok(Told::Everything)
     }

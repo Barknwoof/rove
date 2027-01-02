@@ -25,6 +25,8 @@ pub struct Request {
     range: Option<(u64, Option<u64>)>,
     max_bytes: Option<u64>,
     idempotent: bool,
+    /// Whether it may take the answer of an equal request that runs already.
+    shared: bool,
 }
 
 #[derive(Clone)]
@@ -58,6 +60,7 @@ impl Request {
     fn new(method: Method, url: &str) -> Result<Self, NetError> {
         Ok(Self {
             idempotent: method == Method::GET,
+            shared: method == Method::GET,
             method,
             url: parse_url(url)?,
             query: Vec::new(),
@@ -148,6 +151,14 @@ impl Request {
     #[must_use]
     pub fn once(mut self) -> Self {
         self.idempotent = false;
+        self.shared = false;
+        self
+    }
+
+    /// For a GET whose answer must not be older than this call, such as a list that was just changed. It is not shared.
+    #[must_use]
+    pub fn fresh(mut self) -> Self {
+        self.shared = false;
         self
     }
 
@@ -155,8 +166,8 @@ impl Request {
         self.idempotent
     }
 
-    pub(crate) fn is_get(&self) -> bool {
-        self.method == Method::GET
+    pub(crate) fn is_shared(&self) -> bool {
+        self.shared
     }
 
     pub(crate) fn asked_range(&self) -> Option<(u64, Option<u64>)> {

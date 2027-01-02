@@ -7,13 +7,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::{API_KEY, Kind, PASSWORD, Server, USER, file, password, provider};
+use rove_net::ClientConfig;
 use rove_provider::{
-    ByteStream, Cursor, ErrorKind, PlayReport, PlayState, Playback, PlayingNow, Provider,
-    ProviderError, Quality, ScanKind, SearchHits, SearchLimits, StreamRequest, StreamStart,
+    ByteStream, Cursor, ErrorKind, PlayReport, PlayState, Playback, PlayingNow, PlaylistEdit,
+    Provider, ProviderError, Quality, ScanKind, SearchHits, SearchLimits, StreamRequest,
+    StreamStart,
 };
 use rove_subsonic::{Login, SubsonicProvider};
 use rove_testkit::contract::{self, Options};
-use rove_types::{CreditRole, Item, ItemKey, ItemKind, Secret};
+use rove_types::{CreditRole, Item, ItemKey, ItemKind, Secret, SourceId};
 
 fn key(provider: &SubsonicProvider, kind: ItemKind, id: &str) -> ItemKey {
     ItemKey::new(provider.descriptor().source.clone(), kind, id)
@@ -510,6 +512,41 @@ async fn long_playlists_arrive_whole_also_in_addresses() {
         });
         assert_eq!(longest.max(), Some(most));
     }
+}
+
+#[tokio::test]
+async fn the_song_that_was_seen_is_removed_also_after_a_film() {
+    let server = Server::start(Kind::plain()).await;
+    let provider = server.provider();
+    let playlists = provider.features().playlists.unwrap();
+    let keys = ["film", "so0", "so1", "so2"].map(|id| key(&provider, ItemKind::Track, id));
+    let list = playlists.create("Mixed", &keys).await.unwrap().key;
+    let count = async || playlists.list().await.unwrap()[0].track_count;
+    let edit = PlaylistEdit {
+        remove: vec![0, 2],
+        ..PlaylistEdit::default()
+    };
+    playlists.edit(&list, edit).await.unwrap();
+    let left = playlists.tracks(&list).await.unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].key, keys[2]);
+    assert_eq!(count().await, Some(2), "the film stays");
+    playlists.replace_tracks(&list, &[]).await.unwrap();
+    assert_eq!(count().await, Some(0));
+}
+
+#[tokio::test]
+async fn a_playlist_may_be_longer_than_other_answers() {
+    let server = Server::start(Kind::open()).await;
+    let mut http = ClientConfig::new("home");
+    http.use_env_proxy = false;
+    http.max_body_bytes = 50_000;
+    let source = SourceId::new("home").unwrap();
+    let provider = SubsonicProvider::new(source, &server.url, password(PASSWORD), http).unwrap();
+    let playlists = provider.features().playlists.unwrap();
+    let songs = vec![key(&provider, ItemKind::Track, "so0"); 250];
+    let list = playlists.create("Long", &songs).await.unwrap().key;
+    assert_eq!(playlists.tracks(&list).await.unwrap().len(), 250);
 }
 
 #[tokio::test]

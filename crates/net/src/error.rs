@@ -15,6 +15,8 @@ pub struct NetError {
     /// The HTTP status, if the server answered.
     pub status: Option<u16>,
     pub detail: Redacted,
+    /// True if there was no connection, so that the server cannot have got the request.
+    pub unsent: bool,
 }
 
 impl NetError {
@@ -25,6 +27,7 @@ impl NetError {
             retry_after: None,
             status: None,
             detail: Redacted::text(detail),
+            unsent: false,
         }
     }
 
@@ -34,18 +37,20 @@ impl NetError {
             retry_after,
             status: Some(status.as_u16()),
             detail: Redacted::text(&format!("status {}", status.as_u16())),
+            unsent: false,
         }
     }
 
     /// Drops the library's own message, because it names the host.
     pub(crate) fn from_reqwest(error: &reqwest::Error) -> Self {
+        let unsent = error.is_connect();
         let mut found = Cause::Unknown;
         let mut next: Option<&(dyn Error + 'static)> = error.source();
         while let Some(cause) = next {
             found = found.or(cause_of(cause));
             next = cause.source();
         }
-        match found {
+        let error = match found {
             Cause::Tls => Self::new(ErrorKind::Tls, "TLS handshake or certificate"),
             Cause::Malformed => Self::new(ErrorKind::BadResponse, "malformed HTTP answer"),
             Cause::Timeout => Self::new(ErrorKind::Timeout, "network timeout"),
@@ -56,7 +61,8 @@ impl NetError {
             _ if error.is_builder() => Self::new(ErrorKind::Unsupported, "invalid request"),
             _ if error.is_connect() => Self::new(ErrorKind::Offline, "connect failed"),
             _ => Self::new(ErrorKind::Offline, "connection lost"),
-        }
+        };
+        Self { unsent, ..error }
     }
 }
 
