@@ -91,8 +91,41 @@ fn every_format_is_found_with_its_tags() {
         tagged("tone.mp3", "mp3"),
         tagged("tone.ogg", "vorbis"),
     ];
-    // tone.wav sorts last. Whether its tags are read is left open: WAV keeps few of them.
+    // tone.wav sorts last. Its tags have a test of their own.
     assert_eq!(found[..5], expected);
     assert_eq!(found[5].0, "tone.wav");
     assert_eq!(found[5].1, "pcm");
+}
+
+#[test]
+fn a_wav_file_has_its_tags_and_an_alac_file_its_depth() {
+    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../audio/tests/fixtures/formats");
+    let music = tempfile::tempdir().unwrap();
+    std::fs::copy(samples.join("alac.m4a"), music.path().join("1.m4a")).unwrap();
+    // The tags after the sound, where many programs put them.
+    let mut wav = std::fs::read(samples.join("tone-24.wav")).unwrap();
+    let tags =
+        b"INFOINAM\x06\0\0\0Dusk\0\0IART\x04\0\0\0Ada\0IPRD\x06\0\0\0Night\0ITRK\x02\0\0\x007\0";
+    wav.extend_from_slice(b"LIST");
+    wav.extend_from_slice(&u32::try_from(tags.len()).unwrap().to_le_bytes());
+    wav.extend_from_slice(tags);
+    std::fs::write(music.path().join("2.wav"), wav).unwrap();
+
+    let source = SourceId::new("local1").unwrap();
+    let scan = rove_local::scan(&source, music.path()).unwrap();
+    let mut tracks: Vec<_> = scan
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Track(track) => Some(track),
+            _ => None,
+        })
+        .collect();
+    tracks.sort_by_key(|track| track.path.clone());
+    assert_eq!(tracks[0].format.bit_depth, Some(16));
+    let wav = tracks[1];
+    assert_eq!((wav.title.as_str(), wav.number), ("Dusk", Some(7)));
+    assert_eq!(wav.artist_text, "Ada");
+    assert_eq!(wav.album.as_ref().unwrap().title, "Night");
+    assert_eq!(wav.format.bit_depth, Some(24));
 }
