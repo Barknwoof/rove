@@ -1,6 +1,6 @@
 import { Slider } from "std-widgets.slint";
 import { Tokens } from "../tokens.slint";
-import { FolderState, Player, PlayTrouble, SignalVerdict } from "../player.slint";
+import { FolderState, Player, PlayTrouble, RepeatMode, SignalVerdict } from "../player.slint";
 import { ActionButton } from "action-button.slint";
 import { CaptionText, DetailText, LabelText } from "text.slint";
 
@@ -41,8 +41,31 @@ component SignalLine inherits CaptionText {
             : @tr("lossy file"));
 }
 
+// How far the track is, and moving in it.
+component SeekBar inherits VerticalLayout {
+    alignment: center;
+    HorizontalLayout {
+        spacing: Tokens.spacing-sm;
+        CaptionText { text: Player.elapsed; vertical-alignment: center; }
+        Slider {
+            horizontal-stretch: 1;
+            maximum: 1;
+            accessible-label: @tr("Position");
+            // Not a binding, which the first drag would break.
+            init => { self.value = Player.progress; }
+            released(value) => { Player.seek(value); }
+            property <float> progress: Player.progress;
+            changed progress => { self.value = self.progress; }
+        }
+        CaptionText { text: Player.length; vertical-alignment: center; }
+    }
+}
+
 // What is playing, at the bottom of the window.
 export component PlayerBar inherits VerticalLayout {
+    // Too narrow for everything in one row, so moving in the track gets its own.
+    in property <bool> narrow;
+
     if Player.folder == FolderState.reading: Notice { text: @tr("Reading your folder…"); }
     if Player.folder == FolderState.failed: Notice { error: true; text: @tr("That folder could not be read."); }
     if Player.folder == FolderState.idle && Player.unreadable > 0: Notice {
@@ -67,6 +90,12 @@ export component PlayerBar inherits VerticalLayout {
               padding-right: Tokens.spacing-md;
               SignalLine { horizontal-stretch: 1; overflow: elide; }
           }
+          if root.narrow: HorizontalLayout {
+              padding-top: Tokens.spacing-sm;
+              padding-left: Tokens.spacing-md;
+              padding-right: Tokens.spacing-md;
+              SeekBar { horizontal-stretch: 1; }
+          }
           HorizontalLayout {
             padding: Tokens.spacing-md;
             spacing: Tokens.spacing-md;
@@ -83,6 +112,12 @@ export component PlayerBar inherits VerticalLayout {
                 HorizontalLayout {
                     spacing: Tokens.spacing-sm;
                     ActionButton {
+                        label: @tr("Shuffle");
+                        can-be-on: true;
+                        on: Player.shuffled;
+                        activated => { Player.toggle-shuffle(); }
+                    }
+                    ActionButton {
                         label: @tr("Previous");
                         activated => { Player.previous(); }
                     }
@@ -94,28 +129,17 @@ export component PlayerBar inherits VerticalLayout {
                         label: @tr("Next");
                         activated => { Player.next(); }
                     }
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                horizontal-stretch: 3;
-                preferred-width: 0px;
-                HorizontalLayout {
-                    spacing: Tokens.spacing-sm;
-                    CaptionText { text: Player.elapsed; vertical-alignment: center; }
-                    seek := Slider {
-                        horizontal-stretch: 1;
-                        maximum: 1;
-                        accessible-label: @tr("Position");
-                        // Not a binding, which the first drag would break.
-                        init => { self.value = Player.progress; }
-                        released(value) => { Player.seek(value); }
-                        property <float> progress: Player.progress;
-                        changed progress => { self.value = self.progress; }
+                    ActionButton {
+                        label: Player.repeat == RepeatMode.one ? @tr("Repeat one")
+                            : Player.repeat == RepeatMode.all ? @tr("Repeat all")
+                            : @tr("Repeat");
+                        can-be-on: true;
+                        on: Player.repeat != RepeatMode.off;
+                        activated => { Player.step-repeat(); }
                     }
-                    CaptionText { text: Player.length; vertical-alignment: center; }
                 }
             }
+            if !root.narrow: SeekBar { horizontal-stretch: 3; preferred-width: 0px; }
             VerticalLayout {
                 alignment: center;
                 Slider {

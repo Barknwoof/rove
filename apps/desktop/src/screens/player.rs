@@ -5,14 +5,14 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rove_app::{
-    AlbumOrder, Change, PlayFrom, PlayProblem, RateChange, Signal, TrackOrder, Verdict,
+    AlbumOrder, Change, PlayFrom, PlayProblem, RateChange, Repeat, Signal, TrackOrder, Verdict,
 };
 use slint::{ComponentHandle as _, ModelRc, Timer, TimerMode, VecModel, Weak};
 
 use super::Spawn;
 use super::rows::duration;
 use crate::core::Core;
-use crate::ui::{Choice, FolderState, MainWindow, PlayTrouble, Player, SignalVerdict};
+use crate::ui::{Choice, FolderState, MainWindow, PlayTrouble, Player, RepeatMode, SignalVerdict};
 
 /// How often the bar is brought up to date.
 const TICK: Duration = Duration::from_millis(200);
@@ -67,6 +67,7 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Timer {
     player.set_volume(core.volume());
     devices(window, core, spawn);
     rate_change(window, core, spawn);
+    order(window, core, spawn);
     rescan(window, core, spawn);
 
     let timer = Timer::default();
@@ -203,6 +204,55 @@ fn rate_change(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
             }
         }));
     });
+}
+
+/// Connects repeat and shuffle.
+fn order(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
+    let player = window.global::<Player>();
+    player.set_repeat(repeat_mode(core.repeat()));
+    player.set_shuffled(core.shuffled());
+
+    let weak = window.as_weak();
+    let shared = Rc::clone(core);
+    player.on_step_repeat(move || {
+        let next = match shared.repeat() {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+        };
+        if let Some(window) = weak.upgrade() {
+            window.global::<Player>().set_repeat(repeat_mode(next));
+        }
+        let stored = shared.set_repeat(next);
+        spawn(Box::pin(async move {
+            if let Err(error) = stored.await {
+                tracing::error!(%error, "repeat was not stored");
+            }
+        }));
+    });
+
+    let weak = window.as_weak();
+    let shared = Rc::clone(core);
+    player.on_toggle_shuffle(move || {
+        let shuffled = !shared.shuffled();
+        if let Some(window) = weak.upgrade() {
+            window.global::<Player>().set_shuffled(shuffled);
+        }
+        let stored = shared.set_shuffled(shuffled);
+        spawn(Box::pin(async move {
+            if let Err(error) = stored.await {
+                tracing::error!(%error, "shuffle was not stored");
+            }
+        }));
+    });
+}
+
+const fn repeat_mode(repeat: Repeat) -> RepeatMode {
+    match repeat {
+        Repeat::Off => RepeatMode::Off,
+        Repeat::All => RepeatMode::All,
+        Repeat::One => RepeatMode::One,
+    }
 }
 
 async fn watch(core: &Core) {

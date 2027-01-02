@@ -2,21 +2,25 @@ import { Tokens } from "../tokens.slint";
 import { Pressable } from "pressable.slint";
 import { LabelText } from "text.slint";
 
-// A quiet button with a text.
+// A quiet button with a text. One that turns something on and off is marked while it is on.
 export component ActionButton inherits Pressable {
     in property <string> label;
+    in property <bool> can-be-on;
+    in property <bool> on;
 
     height: Tokens.size-control;
     min-width: layout.min-width;
 
     accessible-role: button;
     accessible-label: root.label;
+    accessible-checkable: root.can-be-on;
+    accessible-checked: root.on;
     accessible-action-default => { root.activated(); }
 
     Rectangle {
         border-radius: Tokens.radius-control;
-        border-width: Tokens.spacing-hairline;
-        border-color: Tokens.outline-strong;
+        border-width: root.on ? 2 * Tokens.spacing-hairline : Tokens.spacing-hairline;
+        border-color: root.on ? Tokens.accent : Tokens.outline-strong;
         background: root.pressed ? Tokens.surface-pressed : root.has-hover ? Tokens.surface-hover : transparent;
         animate background { duration: Tokens.motion-quick; }
         layout := HorizontalLayout {
@@ -25,6 +29,7 @@ export component ActionButton inherits Pressable {
             LabelText {
                 text: root.label;
                 color: Tokens.accent;
+                strong: root.on;
             }
         }
     }

@@ -4,6 +4,9 @@ import { Choice } from "components/choice-group.slint";
 
 export enum PlayTrouble { none, track, output, device-lost }
 
+// What follows when a track or the queue ends.
+export enum RepeatMode { off, all, one }
+
 export enum FolderState { idle, reading, failed }
 
 // How far the sound that reaches the device is the sound in the file.
@@ -26,6 +29,9 @@ export global Player {
     in property <int> device-current;
     // Whether the device is opened again for a track at another sample rate, instead of resampling the track.
     in property <bool> match-track;
+
+    in property <RepeatMode> repeat;
+    in property <bool> shuffled;
 
     // A track is loaded, playing or paused.
     in property <bool> active;
@@ -58,6 +64,9 @@ export global Player {
     callback toggle();
     callback next();
     callback previous();
+    // From off to all to one and round again.
+    callback step-repeat();
+    callback toggle-shuffle();
     // From 0 to 1.
     callback seek(position: float);
     callback set-volume(volume: float);
