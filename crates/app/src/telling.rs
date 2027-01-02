@@ -1,6 +1,6 @@
 //! What a source is told: favourites, which are stored here at once, and plays. Both wait until it can be reached.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,11 +19,22 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 /// Reading a source and telling it something take turns. Otherwise a page that was read before the source knew of a
 /// change could be stored after the change is no longer remembered as untold, and undo it here.
 #[derive(Default)]
-pub(crate) struct Turns(Mutex<HashMap<SourceId, Arc<tokio::sync::Mutex<()>>>>);
+pub(crate) struct Turns {
+    sources: Mutex<HashMap<SourceId, Arc<tokio::sync::Mutex<()>>>>,
+    playlists: Mutex<HashMap<SourceId, Arc<ChangedPlaylists>>>,
+}
+
+/// The playlists that Rove changed since the run that reads them began. Locked during each change, because the place of
+/// a song is only right until the next one. A run only locks it to store what it read, so a change never waits for it.
+pub(crate) type ChangedPlaylists = tokio::sync::Mutex<HashSet<ItemKey>>;
 
 impl Turns {
     pub(crate) fn of(&self, source: &SourceId) -> Arc<tokio::sync::Mutex<()>> {
-        Arc::clone(lock(&self.0).entry(source.clone()).or_default())
+        Arc::clone(lock(&self.sources).entry(source.clone()).or_default())
+    }
+
+    pub(crate) fn playlists_of(&self, source: &SourceId) -> Arc<ChangedPlaylists> {
+        Arc::clone(lock(&self.playlists).entry(source.clone()).or_default())
     }
 }
 

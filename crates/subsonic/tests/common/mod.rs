@@ -114,7 +114,9 @@ impl Marks {
                 let mut list = header(&self.playlists[at]);
                 let songs = self.playlists[at].songs.iter().map(|id| {
                     let mut songs = songs().into_iter();
-                    songs.find(|song| song["id"] == *id.as_str()).unwrap()
+                    let found = songs.find(|song| song["id"] == *id.as_str());
+                    // Any other id is that of a film, which some servers allow in a playlist.
+                    found.unwrap_or_else(|| json!({"id": id, "title": id, "isVideo": true}))
                 });
                 list["entry"] = songs.collect();
                 Some(json!({"playlist": list}))

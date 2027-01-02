@@ -3,6 +3,7 @@
 //! The server is told first, and then what it has now is stored. So a playlist cannot be changed while the server is
 //! away, and the one here never differs from the one there because of Rove.
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -11,6 +12,7 @@ use rove_db::repo::sources;
 use rove_library::playlists;
 use rove_provider::{PlaylistEdit, Playlists, Provider, ProviderError};
 use rove_types::{ErrorKind, ItemKey, RoveError, SourceId, Track};
+use tokio::sync::OwnedMutexGuard;
 
 use crate::session::Rove;
 
@@ -58,7 +60,9 @@ impl Rove {
             let provider = rove.provider_of(&source).await?;
             let failed = |error: ProviderError| error.for_source(source.clone());
             let feature = feature(&provider).map_err(failed)?;
+            let mut changed = rove.turns.playlists_of(&source).lock_owned().await;
             let mut playlist = feature.create(&name, &tracks).await.map_err(failed)?;
+            changed.insert(playlist.key.clone());
             // It is there now, so a failure from here on must not look as if it were not.
             let tracks = feature.tracks(&playlist.key).await.unwrap_or_else(|error| {
                 tracing::warn!(%error, "a new playlist was not read");
@@ -115,6 +119,7 @@ impl Rove {
         let rove = Arc::clone(self);
         self.run_operation(self.new_operation(), move |_| async move {
             let (key, provider) = rove.playlist_at(id).await?;
+            let _turn = rove.turn_of(&key).await;
             let failed = |error: ProviderError| error.for_source(key.source.clone());
             let feature = feature(&provider).map_err(failed)?;
             let edit = edit(&feature.tracks(&key).await.map_err(failed)?)?;
@@ -144,6 +149,7 @@ impl Rove {
         self.run_operation(self.new_operation(), move |_| async move {
             let name = name_of(&name)?;
             let (key, provider) = rove.playlist_at(id).await?;
+            let _turn = rove.turn_of(&key).await;
             let failed = |error: ProviderError| error.for_source(key.source.clone());
             let edit = PlaylistEdit {
                 name: Some(name.clone()),
@@ -166,6 +172,7 @@ impl Rove {
         let rove = Arc::clone(self);
         self.run_operation(self.new_operation(), move |_| async move {
             let (key, provider) = rove.playlist_at(id).await?;
+            let _turn = rove.turn_of(&key).await;
             let failed = |error: ProviderError| error.for_source(key.source.clone());
             match feature(&provider).map_err(failed)?.delete(&key).await {
                 // Someone else was faster.
@@ -175,6 +182,14 @@ impl Rove {
             rove.in_background(move |rove| rove.write_library(move |tx| stored::remove(tx, id)))
                 .await
         })
+    }
+
+    /// Changes of playlists come one after the other. Hold it until the new state is stored here.
+    async fn turn_of(&self, playlist: &ItemKey) -> OwnedMutexGuard<HashSet<ItemKey>> {
+        let changed = self.turns.playlists_of(&playlist.source);
+        let mut changed = changed.lock_owned().await;
+        changed.insert(playlist.clone());
+        changed
     }
 
     async fn playlist_at(

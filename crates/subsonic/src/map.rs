@@ -72,9 +72,14 @@ pub(crate) fn playlist(
     })
 }
 
-/// `None` also for folders and videos, which the same record can describe.
+/// The same record can describe folders and videos, and nothing can be done with one without an id.
+pub(crate) fn is_track(from: &wire::Song) -> bool {
+    !from.is_dir && !from.is_video && from.id.is_some()
+}
+
+/// `None` if it is not [one](is_track).
 pub(crate) fn track(source: &SourceId, from: wire::Song) -> Option<Track> {
-    if from.is_dir || from.is_video {
+    if !is_track(&from) {
         return None;
     }
     let key = ItemKey::new(source.clone(), ItemKind::Track, from.id?);

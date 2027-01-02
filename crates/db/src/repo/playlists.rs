@@ -1,5 +1,7 @@
 //! Playlists of servers, and the tracks in them.
 
+use std::collections::HashSet;
+
 use rove_types::{ArtworkRef, ItemKey, ItemKind, Playlist, SourceId, Track};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -88,10 +90,19 @@ pub fn set_tracks(
 }
 
 /// Ends a run: renames what was only renamed, removes playlists that are not in `all`, and finds the tracks again that
-/// had left the catalogue.
-pub fn finish(tx: &WriteTx<'_>, source: &SourceId, all: &[Playlist]) -> Result<(), DbError> {
+/// had left the catalogue. Those in `except` stay as they are.
+pub fn finish(
+    tx: &WriteTx<'_>,
+    source: &SourceId,
+    all: &[Playlist],
+    except: &HashSet<ItemKey>,
+) -> Result<(), DbError> {
     let source_row = sources::row_id(tx, source)?;
+    let except: HashSet<&str> = except.iter().map(|key| &*key.remote_id).collect();
     for old in stamps(tx, source)? {
+        if except.contains(&*old.remote_id) {
+            continue;
+        }
         match all
             .iter()
             .find(|list| *list.key.remote_id == *old.remote_id)

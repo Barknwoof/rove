@@ -148,8 +148,18 @@ impl Client {
         endpoint: &str,
         parameters: Parameters<'_>,
     ) -> Result<Reply, ProviderError> {
+        self.call_with(endpoint, parameters, |request| request)
+            .await
+    }
+
+    pub(crate) async fn call_with(
+        &self,
+        endpoint: &str,
+        parameters: Parameters<'_>,
+        adjust: impl FnOnce(Request) -> Request,
+    ) -> Result<Reply, ProviderError> {
         let form = supports_form(&self.server().await?.capabilities.extensions);
-        let request = self.request(endpoint, parameters, Some(form))?;
+        let request = adjust(self.request(endpoint, parameters, Some(form))?);
         self.noted(self.fetch(request).await)
     }
 

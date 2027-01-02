@@ -37,6 +37,8 @@ impl Rove {
         let Some(feature) = provider.features().playlists else {
             return Ok(0);
         };
+        let changed = self.turns.playlists_of(id);
+        changed.lock().await.clear();
         let mut all = match feature.list().await {
             Ok(all) => all,
             // Some servers, and some accounts, have none.
@@ -67,12 +69,21 @@ impl Rove {
                 answer.map_err(|_| internal("reading a playlist ended early"))?;
             match tracks {
                 Ok(tracks) => {
-                    self.store_playlist(playlist, tracks).await?;
-                    count += 1;
+                    let changed = changed.lock().await;
+                    // What the change stored is newer.
+                    if !changed.contains(&playlist.key) {
+                        self.store_playlist(playlist, tracks).await?;
+                        count += 1;
+                    }
                 }
                 // It was deleted a moment ago.
                 Err(error) if error.kind == ErrorKind::NotFound => {
                     all.retain(|other| other.key != playlist.key);
+                }
+                // For example too long. It stays as it was and is asked for again the next time.
+                Err(error) if error.kind == ErrorKind::BadResponse => {
+                    tracing::warn!(source = %id, %error, "a playlist could not be read");
+                    changed.lock().await.insert(playlist.key);
                 }
                 Err(error) => return Err(error.for_source(id.clone())),
             }
@@ -81,8 +92,9 @@ impl Rove {
             }
         }
         let source = id.clone();
+        let changed = changed.lock_owned().await;
         self.in_background(move |rove| {
-            rove.write_library(move |tx| playlists::finish(tx, &source, &all))
+            rove.write_library(move |tx| playlists::finish(tx, &source, &all, &changed))
         })
         .await?;
         Ok(count)
@@ -121,6 +133,8 @@ impl Rove {
             let Some(feature) = provider.features().playlists else {
                 return Ok(());
             };
+            let changed = rove.turns.playlists_of(&source);
+            let _turn = changed.lock().await;
             let tracks = feature.tracks(&key).await;
             let tracks = tracks.map_err(|error| error.for_source(source))?;
             rove.in_background(move |rove| {

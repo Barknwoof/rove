@@ -9,8 +9,9 @@ mod server;
 mod speaker;
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use common::{Bench, wait};
+use common::{Bench, PATIENCE, wait};
 use rove_app::{
     PageAnswer, PlayFrom, Playback, PlaylistRow, Rove, TrackRow, ViewKind, ViewRows, Wanted,
 };
@@ -165,4 +166,92 @@ fn playlists_are_made_changed_and_deleted_on_the_server_first() {
     assert_eq!(now().len(), 1);
     wait(rove.sync_source(rove.new_operation(), id, Wanted::Everything)).unwrap();
     assert_eq!(now(), [("Day".to_owned(), vec!["Song 1".to_owned(); 2])]);
+}
+
+fn until_read(server: &Server, reads: usize) {
+    let start = Instant::now();
+    while server.playlist_reads() < reads {
+        assert!(start.elapsed() < PATIENCE, "{}", server.playlist_reads());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn songs_taken_out_at_the_same_time_are_the_ones_that_were_meant() {
+    let bench = Bench::new();
+    let server = Server::start(&FILES);
+    server.add_playlist("Night", &[0, 1, 2]);
+    let rove = bench.open();
+    let id = wait(rove.add_server(rove.new_operation(), server.login("pw"))).unwrap();
+    wait(rove.sync_source(rove.new_operation(), id.clone(), Wanted::News)).unwrap();
+    let song = |at: usize| ItemKey::new(id.clone(), ItemKind::Track, format!("so{at}"));
+    let night = playlists(&rove)[0].clone();
+
+    let reads = server.playlist_reads();
+    server.hold_playlist_reads(&[300, 600].map(Duration::from_millis));
+    let first = rove.take_from_playlist(night.id, 0, song(0));
+    until_read(&server, reads + 1);
+    let second = rove.take_from_playlist(night.id, 1, song(1));
+    wait(first).unwrap();
+    wait(second).unwrap();
+    assert_eq!(titles(&rove, &night), ["Song 2"]);
+    wait(rove.refresh_playlist(night.id)).unwrap();
+    assert_eq!(titles(&rove, &night), ["Song 2"]);
+}
+
+#[test]
+fn what_is_changed_during_a_sync_stays() {
+    let bench = Bench::new();
+    let server = Server::start(&FILES);
+    server.add_playlist("Night", &[0]);
+    server.add_playlist("Day", &[1]);
+    let rove = bench.open();
+    let id = wait(rove.add_server(rove.new_operation(), server.login("pw"))).unwrap();
+    wait(rove.sync_source(rove.new_operation(), id.clone(), Wanted::News)).unwrap();
+    let song = |at: usize| ItemKey::new(id.clone(), ItemKind::Track, format!("so{at}"));
+    let night = playlists(&rove)[1].clone();
+
+    let reads = server.playlist_reads();
+    server.hold_playlist_reads(&[Duration::from_millis(1500); 2]);
+    let sync = rove.sync_source(rove.new_operation(), id.clone(), Wanted::Everything);
+    until_read(&server, reads + 2);
+    let start = Instant::now();
+    wait(rove.create_playlist(id.clone(), "New".into(), vec![song(2)])).unwrap();
+    wait(rove.rename_playlist(night.id, "Evening".into())).unwrap();
+    wait(rove.add_to_playlist(night.id, vec![song(2)])).unwrap();
+    assert!(start.elapsed() < Duration::from_secs(1), "it did not wait");
+    wait(sync).unwrap();
+
+    let names = || -> Vec<String> { playlists(&rove).into_iter().map(|row| row.name).collect() };
+    assert_eq!(names(), ["Day", "Evening", "New"]);
+    assert_eq!(titles(&rove, &night), ["Song 0", "Song 2"]);
+    wait(rove.sync_source(rove.new_operation(), id, Wanted::News)).unwrap();
+    assert_eq!(names(), ["Day", "Evening", "New"]);
+    assert_eq!(titles(&rove, &night), ["Song 0", "Song 2"]);
+}
+
+#[test]
+fn a_playlist_that_cannot_be_read_does_not_stop_the_others() {
+    let bench = Bench::new();
+    let server = Server::start(&FILES);
+    server.add_playlist("Night", &[0]);
+    server.add_playlist("Zero", &[]);
+    let rove = bench.open();
+    let id = wait(rove.add_server(rove.new_operation(), server.login("pw"))).unwrap();
+    let sync = |wanted| {
+        let run = rove.sync_source(rove.new_operation(), id.clone(), wanted);
+        wait(run).map(|synced| synced.playlists)
+    };
+    assert_eq!(sync(Wanted::News), Ok(2));
+    server.change_playlist(0, &[1], true);
+    server.drop_last_playlist();
+    server.garble(Some("getPlaylist"));
+    assert_eq!(sync(Wanted::News), Ok(0));
+    let all = playlists(&rove);
+    assert_eq!(all.len(), 1, "what is gone there goes here");
+    assert_eq!(titles(&rove, &all[0]), ["Song 0"]);
+
+    server.garble(None);
+    assert_eq!(sync(Wanted::News), Ok(1));
+    assert_eq!(titles(&rove, &all[0]), ["Song 1"]);
 }
