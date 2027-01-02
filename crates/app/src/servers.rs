@@ -205,6 +205,7 @@ impl Rove {
             let result = rove.read_source(&id, wanted).await;
             drop(turn);
             rove.tell_source(id.clone());
+            rove.fetch_downloads(id.clone());
             match &result {
                 Ok(synced) => tracing::info!(
                     source = %id,
