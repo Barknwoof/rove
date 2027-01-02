@@ -1,5 +1,6 @@
 //! Drives the real window through its accessibility tree and with key events, without a display.
 
+mod home;
 mod library;
 mod playback;
 mod servers;
@@ -314,9 +315,9 @@ fn every_accent_can_be_chosen_under_its_own_name() {
     let tokens = window.global::<Tokens>();
     let accents: Vec<_> = tokens.get_accents().iter().collect();
     let choices = with_role(&window, AccessibleRole::RadioButton);
-    // The three themes come first, then the accents, the two sound devices of the tests, the two ways to
-    // change the sample rate and the two about play counts.
-    assert_eq!(choices.len(), 3 + accents.len() + 2 + 2 + 2);
+    // The three themes come first, then the accents, the two sound devices of the tests and the two ways
+    // to change the sample rate.
+    assert_eq!(choices.len(), 3 + accents.len() + 2 + 2);
     let stored: Vec<_> = ACCENTS.iter().map(|accent| format!("{accent:?}")).collect();
     let shown: Vec<_> = accents.iter().map(|accent| format!("{accent:?}")).collect();
     assert_eq!(stored, shown);
@@ -355,6 +356,7 @@ fn everything_that_can_be_pressed_has_a_name() {
             AccessibleRole::Button,
             AccessibleRole::ListItem,
             AccessibleRole::RadioButton,
+            AccessibleRole::Switch,
         ] {
             for element in with_role(&window, role) {
                 assert!(!element.accessible_label().unwrap_or_default().is_empty());

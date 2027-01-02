@@ -318,7 +318,7 @@ fn play_counts_can_be_left_alone() {
         .set_size(slint::LogicalSize::new(1000.0, 2000.0));
     window.global::<Sections>().set_current(Section::Settings);
     settle();
-    click(&window, "Leave alone");
+    click(&window, "Update play counts on your servers");
     assert!(!player.get_report_plays());
     let folder = Rc::clone(&window.folder);
     drop(window);

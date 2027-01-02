@@ -10,7 +10,7 @@ use rove_types::{ArtworkRef, ItemKey, ItemKind, RoveError, SourceId};
 use slint::{Image, Model, ModelNotify, ModelTracker};
 
 use super::Spawn;
-use super::covers::Covers;
+use super::covers::{Covers, Size};
 use super::pages::{PAGE, Pages, Request};
 use crate::core::Core;
 use crate::ui::RowData;
@@ -168,9 +168,17 @@ pub(super) struct Row {
 }
 
 impl Row {
-    fn with_cover(mut self, covers: &Covers) -> RowData {
-        self.data.cover = covers.get(self.artwork.as_ref());
+    fn with_cover(self, covers: &Covers) -> RowData {
+        self.with_cover_of(covers, Size::Row)
+    }
+
+    pub(super) fn with_cover_of(mut self, covers: &Covers, size: Size) -> RowData {
+        self.data.cover = covers.get(self.artwork.as_ref(), size);
         self.data
+    }
+
+    pub(super) fn id(&self) -> i64 {
+        self.id
     }
 }
 
@@ -206,7 +214,7 @@ impl Model for FoundRows {
     }
 }
 
-fn row_data(rows: ViewRows) -> Vec<Row> {
+pub(super) fn row_data(rows: ViewRows) -> Vec<Row> {
     match rows {
         ViewRows::Tracks(rows) => rows.into_iter().map(track).collect(),
         ViewRows::Albums(rows) => rows.into_iter().map(album).collect(),

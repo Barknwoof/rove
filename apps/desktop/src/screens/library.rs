@@ -12,7 +12,9 @@ use super::covers::Covers;
 use super::player;
 use super::rows::{PagedRows, track_of};
 use crate::core::Core;
-use crate::ui::{Catalogue, ChangeState, Finder, MainWindow, RowData, Rows, Section, Sections};
+use crate::ui::{
+    Catalogue, ChangeState, Finder, Home, MainWindow, RowData, Rows, Section, Sections,
+};
 
 pub struct Library {
     window: slint::Weak<MainWindow>,
@@ -231,6 +233,7 @@ impl Library {
         if let Some(window) = self.window.upgrade() {
             player::show_favourite(&window, &self.core, self.spawn);
             window.global::<Finder>().invoke_look();
+            window.global::<Home>().invoke_refresh();
         }
         let list = self.list.borrow().clone();
         match list {

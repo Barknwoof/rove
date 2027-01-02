@@ -1,0 +1,54 @@
+import { Tokens } from "../tokens.slint";
+import { Pressable } from "pressable.slint";
+
+// A button with an icon alone. Its name shows when the pointer rests on it, and is what a screen reader says.
+export component IconButton inherits Pressable {
+    in property <string> label;
+    in property <image> icon;
+    in property <length> icon-size: Tokens.icon-md;
+    in property <bool> can-be-on;
+    // Marked with a dot as well, so that the colour is not the only sign.
+    in property <bool> on;
+    // A round button in the accent colour, for the one main action.
+    in property <bool> main;
+    in property <length> size: root.main ? Tokens.size-play-button : Tokens.size-control;
+
+    width: root.size;
+    height: root.size;
+    corner: root.main ? root.size / 2 : Tokens.radius-control;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: root.can-be-on;
+    accessible-checked: root.on;
+    accessible-action-default => { root.activated(); }
+
+    Rectangle {
+        border-radius: root.corner;
+        background: root.main ? (root.pressed ? Tokens.accent-pressed : root.has-hover ? Tokens.accent-hover : Tokens.accent)
+            : root.pressed ? Tokens.surface-pressed
+            : root.has-hover ? Tokens.surface-hover
+            : transparent;
+        animate background { duration: Tokens.motion-quick; }
+
+        Image {
+            accessible-role: none;
+            width: root.icon-size;
+            height: root.icon-size;
+            source: root.icon;
+            colorize: root.main ? Tokens.on-accent
+                : root.on ? Tokens.accent
+                : root.has-hover ? Tokens.text-primary
+                : Tokens.text-secondary;
+        }
+        if root.on && root.can-be-on: Rectangle {
+            y: parent.height - self.height - Tokens.spacing-xxs;
+            width: Tokens.spacing-xs;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Tokens.accent;
+        }
+    }
+
+    Tooltip { text: @markdown("\{root.label}"); }
+}

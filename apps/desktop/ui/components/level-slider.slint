@@ -75,7 +75,7 @@ export component LevelSlider {
         width: root.width - thumb.width;
         height: Tokens.spacing-xs;
         border-radius: self.height / 2;
-        background: Tokens.outline-strong;
+        background: Tokens.outline-subtle;
     }
 
     Rectangle {
@@ -98,7 +98,7 @@ export component LevelSlider {
 
     thumb := Rectangle {
         x: rail.width * root.shown;
-        width: Tokens.spacing-lg;
+        width: Tokens.spacing-md;
         height: self.width;
         border-radius: self.width / 2;
         background: touch.pressed ? Tokens.accent-pressed : touch.has-hover ? Tokens.accent-hover : Tokens.accent;

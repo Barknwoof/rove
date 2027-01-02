@@ -5,6 +5,8 @@ import { LabelText } from "text.slint";
 // A quiet button with a text. One that turns something on and off is marked while it is on.
 export component ActionButton inherits Pressable {
     in property <string> label;
+    // Without an edge, for what is beside a heading.
+    in property <bool> quiet;
     in property <bool> can-be-on;
     in property <bool> on;
 
@@ -19,7 +21,7 @@ export component ActionButton inherits Pressable {
 
     Rectangle {
         border-radius: Tokens.radius-control;
-        border-width: root.on ? 2 * Tokens.spacing-hairline : Tokens.spacing-hairline;
+        border-width: root.quiet ? 0px : root.on ? 2 * Tokens.spacing-hairline : Tokens.spacing-hairline;
         border-color: root.on ? Tokens.accent : Tokens.outline-strong;
         background: root.pressed ? Tokens.surface-pressed : root.has-hover ? Tokens.surface-hover : transparent;
         animate background { duration: Tokens.motion-quick; }

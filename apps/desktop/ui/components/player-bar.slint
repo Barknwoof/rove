@@ -3,10 +3,9 @@ import { Catalogue } from "../catalogue.slint";
 import { Lyrics } from "../lyrics.slint";
 import { Picker } from "../picker.slint";
 import { FolderState, Player, PlayTrouble, RepeatMode, SignalVerdict } from "../player.slint";
-import { ActionButton } from "action-button.slint";
 import { Cover } from "cover.slint";
+import { IconButton } from "icon-button.slint";
 import { LevelSlider } from "level-slider.slint";
-import { Pressable } from "pressable.slint";
 import { CaptionText, DetailText, LabelText } from "text.slint";
 
 // Says what went wrong or what is going on. It takes no room when there is nothing to say.
@@ -31,10 +30,9 @@ component Notice {
     }
 }
 
-// What is done to the sound, in one line.
-component SignalLine inherits CaptionText {
-    color: Tokens.text-secondary;
-    text: Player.source
+// What is done to the sound, in short. Everything about it shows when the pointer rests on it.
+component SignalBadge {
+    private property <string> whole: Player.source
         + (Player.resampled-to != "" ? " → " + @tr("resampled to {0}", Player.resampled-to) : "")
         + (Player.volume-applied ? " → " + @tr("volume") : "")
         + (Player.bits-kept > 0 ? " → " + @tr("cut to {0} bits", Player.bits-kept) : "")
@@ -44,38 +42,33 @@ component SignalLine inherits CaptionText {
             : Player.verdict == SignalVerdict.output-unknown ? @tr("unchanged by Rove; the system may change it")
             : Player.verdict == SignalVerdict.altered ? @tr("lossless file, changed by Rove")
             : @tr("lossy file"));
+
+    min-width: layout.min-width;
+    height: Tokens.icon-lg;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.whole;
+
+    Rectangle {
+        border-radius: Tokens.radius-artwork;
+        border-width: Tokens.spacing-hairline;
+        border-color: Tokens.outline-subtle;
+        layout := HorizontalLayout {
+            padding-left: Tokens.spacing-sm;
+            padding-right: Tokens.spacing-sm;
+            DetailText { text: Player.codec; }
+        }
+    }
+    Tooltip { text: @markdown("\{root.whole}"); }
 }
 
 // Makes the track a favourite, or not.
-component HeartButton inherits Pressable {
-    width: Tokens.size-control;
-    height: Tokens.size-control;
-
-    accessible-role: button;
-    accessible-label: @tr("Favourite");
-    accessible-checkable: true;
-    accessible-checked: Player.favourite;
-    accessible-action-default => { root.activated(); }
-    activated => { Catalogue.set-favourite(Player.playing-key, !Player.favourite); }
-
-    Rectangle {
-        border-radius: Tokens.radius-control;
-        background: root.pressed ? Tokens.surface-pressed : root.has-hover ? Tokens.surface-hover : transparent;
-        Image {
-            width: Tokens.icon-md;
-            height: Tokens.icon-md;
-            source: Player.favourite ? @image-url("../../../../design/icons/favourites-filled.svg")
-                : @image-url("../../../../design/icons/favourites.svg");
-            colorize: Player.favourite ? Tokens.accent : Tokens.text-secondary;
-        }
-    }
-}
-
-component LyricsButton inherits ActionButton {
-    label: @tr("Lyrics");
+component HeartButton inherits IconButton {
+    label: @tr("Favourite");
     can-be-on: true;
-    on: Lyrics.open;
-    activated => { Lyrics.open = !Lyrics.open; }
+    on: Player.favourite;
+    icon: Player.favourite ? @image-url("../../../../design/icons/favourites-filled.svg")
+        : @image-url("../../../../design/icons/favourites.svg");
+    activated => { Catalogue.set-favourite(Player.playing-key, !Player.favourite); }
 }
 
 // How far the track is, and moving in it.
@@ -96,8 +89,10 @@ component SeekBar inherits VerticalLayout {
 
 // What is playing, at the bottom of the window.
 export component PlayerBar inherits VerticalLayout {
-    // Too narrow for everything in one row, so moving in the track gets its own.
+    // Leaves out what is not needed to play.
     in property <bool> narrow;
+    private property <length> middle: root.narrow ? 280px : clamp(0.4 * root.width, 320px, 600px);
+    private property <length> side: (root.width - root.middle) / 2 - Tokens.spacing-lg - Tokens.spacing-xl;
 
     if Picker.added-to != "": Notice { text: @tr("Added to {0}.", Picker.added-to); }
     if Player.folder == FolderState.reading: Notice { text: @tr("Reading your folder…"); }
@@ -118,96 +113,157 @@ export component PlayerBar inherits VerticalLayout {
 
     if Player.active: Rectangle {
         height: layout.preferred-height;
-        background: Tokens.surface-raised;
+        background: Tokens.surface-sidebar;
 
-        layout := VerticalLayout {
-          if Player.verdict != SignalVerdict.none: HorizontalLayout {
-              padding-top: Tokens.spacing-sm;
-              padding-left: Tokens.spacing-md;
-              padding-right: Tokens.spacing-md;
-              SignalLine { horizontal-stretch: 1; overflow: elide; }
-          }
-          if root.narrow: HorizontalLayout {
-              padding-top: Tokens.spacing-sm;
-              padding-left: Tokens.spacing-md;
-              padding-right: Tokens.spacing-md;
-              spacing: Tokens.spacing-md;
-              SeekBar { horizontal-stretch: 1; }
-              LyricsButton { }
-          }
-          HorizontalLayout {
+        Rectangle {
+            y: 0px;
+            height: Tokens.spacing-hairline;
+            background: Tokens.outline-subtle;
+        }
+
+        // The two sides are equally wide, so that the middle stays in the middle whatever the title is.
+        layout := HorizontalLayout {
             padding: Tokens.spacing-md;
-            spacing: Tokens.spacing-md;
+            padding-left: Tokens.spacing-lg;
+            padding-right: Tokens.spacing-lg;
+            spacing: root.narrow ? Tokens.spacing-md : Tokens.spacing-xl;
 
-            VerticalLayout {
-                alignment: center;
-                Cover {
-                    width: Tokens.size-control;
-                    height: Tokens.size-control;
-                    picture: Player.cover;
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                preferred-width: root.narrow ? 0px : root.side;
+                min-width: self.preferred-width;
+                spacing: Tokens.spacing-md;
+
+                VerticalLayout {
+                    alignment: center;
+                    Cover {
+                        width: Tokens.size-player-artwork;
+                        height: Tokens.size-player-artwork;
+                        picture: Player.cover;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: Tokens.spacing-xxs;
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    LabelText { text: Player.title; strong: true; }
+                    DetailText { text: Player.artist; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    HeartButton { }
                 }
             }
             VerticalLayout {
                 alignment: center;
-                horizontal-stretch: 2;
-                preferred-width: 0px;
-                LabelText { text: Player.title; strong: true; }
-                DetailText { text: Player.artist; }
-            }
-            VerticalLayout {
-                alignment: center;
-                HeartButton { }
-            }
-            VerticalLayout {
-                alignment: center;
+                width: root.middle;
+                spacing: Tokens.spacing-xs;
+
                 HorizontalLayout {
-                    spacing: Tokens.spacing-sm;
-                    ActionButton {
-                        label: @tr("Shuffle");
-                        can-be-on: true;
-                        on: Player.shuffled;
-                        activated => { Player.toggle-shuffle(); }
+                    alignment: center;
+                    spacing: root.narrow ? Tokens.spacing-xs : Tokens.spacing-sm;
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            label: @tr("Shuffle");
+                            icon: @image-url("../../../../design/icons/shuffle.svg");
+                            can-be-on: true;
+                            on: Player.shuffled;
+                            activated => { Player.toggle-shuffle(); }
+                        }
                     }
-                    ActionButton {
-                        label: @tr("Previous");
-                        activated => { Player.previous(); }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            label: @tr("Previous");
+                            icon: @image-url("../../../../design/icons/previous.svg");
+                            activated => { Player.previous(); }
+                        }
                     }
-                    ActionButton {
+                    IconButton {
+                        main: true;
                         label: Player.paused ? @tr("Play") : @tr("Pause");
+                        icon: Player.paused ? @image-url("../../../../design/icons/play.svg")
+                            : @image-url("../../../../design/icons/pause.svg");
                         activated => { Player.toggle(); }
                     }
-                    ActionButton {
-                        label: @tr("Next");
-                        activated => { Player.next(); }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            label: @tr("Next");
+                            icon: @image-url("../../../../design/icons/next.svg");
+                            activated => { Player.next(); }
+                        }
                     }
-                    ActionButton {
-                        label: Player.repeat == RepeatMode.one ? @tr("Repeat one")
-                            : Player.repeat == RepeatMode.all ? @tr("Repeat all")
-                            : @tr("Repeat");
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            label: Player.repeat == RepeatMode.one ? @tr("Repeat one")
+                                : Player.repeat == RepeatMode.all ? @tr("Repeat all")
+                                : @tr("Repeat");
+                            icon: Player.repeat == RepeatMode.one ? @image-url("../../../../design/icons/repeat-one.svg")
+                                : @image-url("../../../../design/icons/repeat.svg");
+                            can-be-on: true;
+                            on: Player.repeat != RepeatMode.off;
+                            activated => { Player.step-repeat(); }
+                        }
+                    }
+                }
+                SeekBar { }
+            }
+            HorizontalLayout {
+                horizontal-stretch: root.narrow ? 0 : 1;
+                preferred-width: root.narrow ? self.min-width : root.side;
+                spacing: Tokens.spacing-xs;
+
+                Rectangle { horizontal-stretch: 1; preferred-width: 0px; }
+                if !root.narrow && Player.verdict != SignalVerdict.none && Player.codec != "": VerticalLayout {
+                    alignment: center;
+                    padding-right: Tokens.spacing-sm;
+                    SignalBadge { }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        label: @tr("Lyrics");
+                        icon: @image-url("../../../../design/icons/lyrics.svg");
                         can-be-on: true;
-                        on: Player.repeat != RepeatMode.off;
-                        activated => { Player.step-repeat(); }
+                        on: Lyrics.open;
+                        activated => { Lyrics.open = !Lyrics.open; }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        private property <float> before: 1;
+                        label: Player.volume > 0 ? @tr("Mute") : @tr("Unmute");
+                        icon: Player.volume > 0 ? @image-url("../../../../design/icons/volume.svg")
+                            : @image-url("../../../../design/icons/volume-off.svg");
+                        activated => {
+                            if (Player.volume > 0) {
+                                self.before = Player.volume;
+                                Player.volume = 0;
+                            } else {
+                                Player.volume = self.before;
+                            }
+                            Player.set-volume(Player.volume);
+                        }
+                    }
+                }
+                if !root.narrow: VerticalLayout {
+                    alignment: center;
+                    LevelSlider {
+                        width: 2 * Tokens.size-touch-target;
+                        accessible-label: @tr("Volume");
+                        value: Player.volume;
+                        moved(value) => {
+                            Player.volume = value;
+                            Player.set-volume(value);
+                        }
                     }
                 }
             }
-            if !root.narrow: SeekBar { horizontal-stretch: 3; preferred-width: 0px; }
-            if !root.narrow: VerticalLayout {
-                alignment: center;
-                LyricsButton { }
-            }
-            VerticalLayout {
-                alignment: center;
-                LevelSlider {
-                    width: 2 * Tokens.size-touch-target;
-                    accessible-label: @tr("Volume");
-                    value: Player.volume;
-                    moved(value) => {
-                        Player.volume = value;
-                        Player.set-volume(value);
-                    }
-                }
-            }
-          }
         }
     }
 }

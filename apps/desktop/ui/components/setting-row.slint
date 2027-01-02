@@ -1,0 +1,74 @@
+import { Tokens } from "../tokens.slint";
+import { Pressable } from "pressable.slint";
+import { BodyText, HeadingText, LabelText } from "text.slint";
+
+// A group of settings under one heading.
+export component SettingGroup inherits VerticalLayout {
+    in property <string> title;
+    spacing: Tokens.spacing-lg;
+    max-width: 1.5 * Tokens.size-reading;
+    HeadingText { text: root.title; }
+    @children
+}
+
+// A setting that is on or off. The whole row is the control. It never changes `on` itself: the owner does, when told.
+export component SwitchRow inherits Pressable {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> on;
+    callback switched(on: bool);
+    callback item-focused(top: length, height: length);
+
+    min-height: layout.min-height;
+    preferred-height: layout.preferred-height;
+    vertical-stretch: 0;
+
+    accessible-role: switch;
+    accessible-label: root.title;
+    accessible-description: root.detail;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.activated(); }
+    activated => { root.switched(!root.on); }
+    focused => { root.item-focused(root.absolute-position.y, root.height); }
+
+    layout := HorizontalLayout {
+        spacing: Tokens.spacing-xl;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: Tokens.spacing-xxs;
+            LabelText { text: root.title; }
+            if root.detail != "": Text {
+                accessible-role: none;
+                text: root.detail;
+                wrap: word-wrap;
+                color: Tokens.text-secondary;
+                font-size: Tokens.type-body.size;
+                font-weight: Tokens.type-body.weight;
+                line-height-factor: Tokens.type-body.line-height / (self.font-metrics.ascent - self.font-metrics.descent);
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 2 * self.height - Tokens.spacing-xs;
+                height: Tokens.icon-lg;
+                border-radius: self.height / 2;
+                border-width: root.on ? 0px : Tokens.spacing-hairline;
+                border-color: Tokens.outline-strong;
+                background: root.on ? Tokens.accent : root.has-hover ? Tokens.surface-hover : Tokens.surface-base;
+                animate background { duration: Tokens.motion-quick; }
+                // On the other side when it is on, so that the colour is not the only sign.
+                Rectangle {
+                    x: root.on ? parent.width - self.width - Tokens.spacing-xs : Tokens.spacing-xs;
+                    width: Tokens.icon-sm;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: root.on ? Tokens.on-accent : Tokens.outline-strong;
+                    animate x { duration: Tokens.motion-quick; }
+                }
+            }
+        }
+    }
+}

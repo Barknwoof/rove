@@ -3,21 +3,25 @@ import { Tokens } from "../tokens.slint";
 // The cover of an album or a song, or a note where there is none. Decoration: the text beside it says what it is.
 export component Cover inherits Rectangle {
     in property <image> picture;
+    // The size of the note.
+    in property <length> mark-size: Tokens.icon-sm;
 
-    border-radius: Tokens.radius-control;
+    border-radius: Tokens.radius-artwork;
     background: Tokens.surface-raised;
     clip: true;
 
     if root.picture.width > 0: Image {
+        accessible-role: none;
         width: 100%;
         height: 100%;
         source: root.picture;
         image-fit: cover;
     }
     if root.picture.width == 0: Image {
-        width: Tokens.icon-sm;
-        height: Tokens.icon-sm;
+        accessible-role: none;
+        width: root.mark-size;
+        height: root.mark-size;
         source: @image-url("../../../../design/icons/songs.svg");
-        colorize: Tokens.text-secondary;
+        colorize: Tokens.outline-strong;
     }
 }

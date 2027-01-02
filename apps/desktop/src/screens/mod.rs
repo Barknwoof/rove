@@ -2,6 +2,7 @@
 
 mod appearance;
 mod covers;
+mod home;
 mod library;
 mod lyrics;
 mod pages;
@@ -27,6 +28,7 @@ use slint::{ComponentHandle as _, Timer, TimerMode, Weak};
 use crate::core::{Core, StartError, Startup};
 use crate::ui::{App, AppInfo, Catalogue, LoginStorage, MainWindow, Problem, Stage};
 use covers::Covers;
+use home::HomeShelves;
 use library::Library;
 use picker::PlaylistPicker;
 use search::Search;
@@ -60,6 +62,7 @@ enum State {
     },
     Ready {
         core: Rc<Core>,
+        _home: Rc<HomeShelves>,
         _library: Rc<Library>,
         _search: Rc<Search>,
         _picker: Rc<PlaylistPicker>,
@@ -147,6 +150,7 @@ impl Screens {
         self.state.replace(State::Ready {
             core: Rc::clone(&core),
             _search: Search::connect(&window, &core, &covers, &library, self.spawn),
+            _home: HomeShelves::connect(&window, &core, &covers, &library, self.spawn),
             _library: library,
             _picker: PlaylistPicker::connect(&window, &core, &covers, self.spawn),
             _servers: servers,

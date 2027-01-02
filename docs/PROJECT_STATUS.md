@@ -70,6 +70,15 @@ Known gaps of `rove-subsonic`:
 - Formats that Rove cannot decode are passed over. Asking the server to convert them is not built yet.
 - Plain Subsonic servers are only tested with the server in the tests, not with a real one. API keys likewise.
 
+## Phase 4 so far
+Started on 2027-01-02, beside the end of phase 3, by the owner's wish to work in parallel.
+
+| Part | State |
+|---|---|
+| Desktop: player bar with icons, mute, and the signal path as a tooltip; sidebar of icons in a narrow window | Done, tested. Seen in a Linux window at 720, 1120 and 1400 px, light and dark |
+| Desktop: Home with shelves of new albums, favourites and playlists | Done, tested with a server in the tests, and seen with a real Navidrome |
+| The other screens | Not started |
+
 ## Phase 2 so far
 Started on 2026-12-29. Screen reader checks do not hold it up (owner's decision).
 

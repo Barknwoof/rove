@@ -11,14 +11,32 @@ use slint::Image;
 use super::Spawn;
 use crate::core::Core;
 
-/// The side of a cover, in pixels. Twice the largest size on screen, for dense displays.
-pub const SIDE: u32 = 128;
+/// How large a cover is wanted. Each has about twice the pixels of its place on screen, for dense displays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Size {
+    /// In a list and in the player bar.
+    Row,
+    /// Above the text of a tile.
+    Tile,
+}
+
+impl Size {
+    /// The longer side, in pixels.
+    const fn side(self) -> u32 {
+        match self {
+            Self::Row => 128,
+            Self::Tile => 384,
+        }
+    }
+}
+
+type Key = (ArtworkRef, Size);
 /// As many as the core fetches at once.
 const TOGETHER: usize = 2;
 /// Older wishes are dropped: after a fast scroll nobody looks at the rows that flew by.
 const WISHES: usize = 40;
-/// Some screens full. Each takes 64 KB.
-const KEPT: usize = 400;
+/// Some screens full: about 1,000 rows or 110 tiles.
+const KEPT_BYTES: usize = 64 * 1024 * 1024;
 const TRY_AGAIN: Duration = Duration::from_secs(60);
 
 enum Cover {
@@ -27,13 +45,26 @@ enum Cover {
     Missing(Instant),
 }
 
+impl Cover {
+    /// About what it takes in memory.
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Here(image) => {
+                let size = image.size();
+                size.width as usize * size.height as usize * 4
+            }
+            Self::Missing(_) => 256,
+        }
+    }
+}
+
 pub struct Covers {
     core: Rc<Core>,
     spawn: Spawn,
-    held: RefCell<HashMap<ArtworkRef, (Cover, u64)>>,
+    held: RefCell<HashMap<Key, (Cover, u64)>>,
     /// The most urgent is last.
-    wanted: RefCell<Vec<ArtworkRef>>,
-    fetching: RefCell<Vec<ArtworkRef>>,
+    wanted: RefCell<Vec<Key>>,
+    fetching: RefCell<Vec<Key>>,
     /// Counts the looks, to know which cover was not looked at for longest.
     looks: Cell<u64>,
     arrived: RefCell<Vec<Box<dyn Fn()>>>,
@@ -60,12 +91,13 @@ impl Covers {
     }
 
     /// The cover, or an empty image until it is here.
-    pub fn get(&self, artwork: Option<&ArtworkRef>) -> Image {
+    pub fn get(&self, artwork: Option<&ArtworkRef>, size: Size) -> Image {
         let Some(artwork) = artwork else {
             return Image::default();
         };
+        let key = (artwork.clone(), size);
         self.looks.set(self.looks.get() + 1);
-        if let Some((cover, looked)) = self.held.borrow_mut().get_mut(artwork) {
+        if let Some((cover, looked)) = self.held.borrow_mut().get_mut(&key) {
             *looked = self.looks.get();
             match cover {
                 Cover::Here(image) => return image.clone(),
@@ -73,10 +105,10 @@ impl Covers {
                 Cover::Missing(_) => {}
             }
         }
-        if !self.fetching.borrow().contains(artwork) {
+        if !self.fetching.borrow().contains(&key) {
             let mut wanted = self.wanted.borrow_mut();
-            wanted.retain(|other| other != artwork);
-            wanted.push(artwork.clone());
+            wanted.retain(|other| *other != key);
+            wanted.push(key);
             if wanted.len() > WISHES {
                 wanted.remove(0);
             }
@@ -91,7 +123,7 @@ impl Covers {
                 return;
             };
             self.fetching.borrow_mut().push(next.clone());
-            let cover = self.core.cover(next.clone(), SIDE);
+            let cover = self.core.cover(next.0.clone(), next.1.side());
             let me = self.me.clone();
             (self.spawn)(Box::pin(async move {
                 let cover = match cover.await {
@@ -108,17 +140,19 @@ impl Covers {
         }
     }
 
-    fn keep(&self, artwork: ArtworkRef, cover: Cover) {
-        self.fetching.borrow_mut().retain(|other| *other != artwork);
+    fn keep(&self, key: Key, cover: Cover) {
+        self.fetching.borrow_mut().retain(|other| *other != key);
         let here = matches!(cover, Cover::Here(_));
         {
             let mut held = self.held.borrow_mut();
-            held.insert(artwork, (cover, self.looks.get()));
-            if held.len() > KEPT {
+            held.insert(key, (cover, self.looks.get()));
+            let mut bytes: usize = held.values().map(|(cover, _)| cover.bytes()).sum();
+            while bytes > KEPT_BYTES && held.len() > 1 {
                 let oldest = held.iter().min_by_key(|(_, (_, looked))| *looked);
-                if let Some(oldest) = oldest.map(|(artwork, _)| artwork.clone()) {
-                    held.remove(&oldest);
-                }
+                let Some(oldest) = oldest.map(|(key, _)| key.clone()) else {
+                    break;
+                };
+                bytes -= held.remove(&oldest).map_or(0, |(cover, _)| cover.bytes());
             }
         }
         if here {

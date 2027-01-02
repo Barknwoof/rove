@@ -1,0 +1,43 @@
+import { Tokens } from "../tokens.slint";
+import { Pressable } from "pressable.slint";
+import { LabelText } from "text.slint";
+
+// The main action of a page, filled with the accent colour. A page has one at most; the others are `ActionButton`s.
+export component MainButton inherits Pressable {
+    in property <string> label;
+    in property <image> icon;
+
+    height: Tokens.size-control;
+    min-width: layout.min-width;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.activated(); }
+
+    Rectangle {
+        border-radius: Tokens.radius-control;
+        background: root.pressed ? Tokens.accent-pressed : root.has-hover ? Tokens.accent-hover : Tokens.accent;
+        animate background { duration: Tokens.motion-quick; }
+
+        layout := HorizontalLayout {
+            padding-left: Tokens.spacing-lg;
+            padding-right: Tokens.spacing-lg;
+            spacing: Tokens.spacing-sm;
+            if root.icon.width > 0: VerticalLayout {
+                alignment: center;
+                Image {
+                    accessible-role: none;
+                    width: Tokens.icon-sm;
+                    height: Tokens.icon-sm;
+                    source: root.icon;
+                    colorize: Tokens.on-accent;
+                }
+            }
+            LabelText {
+                text: root.label;
+                color: Tokens.on-accent;
+                strong: true;
+            }
+        }
+    }
+}

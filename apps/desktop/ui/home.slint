@@ -1,0 +1,18 @@
+import { RowData } from "components/row-list.slint";
+
+// What Home shows. The program fills it (src/screens/home.rs). A shelf without rows is left out.
+export global Home {
+    in property <bool> failed;
+    in property <[RowData]> new-albums;
+    in property <[RowData]> favourites;
+    in property <[RowData]> playlists;
+
+    // Reads everything again.
+    callback refresh();
+    callback open-album(row: int);
+    callback play-album(row: int);
+    // Plays the favourites, from this one on.
+    callback play-favourite(row: int);
+    callback open-playlist(row: int);
+    callback play-playlist(row: int);
+}

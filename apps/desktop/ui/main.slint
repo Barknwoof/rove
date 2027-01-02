@@ -10,6 +10,8 @@ import { Servers, ServerState, ServerTrouble, ServerData } from "servers.slint";
 import { Section, SectionInfo, Sections } from "sections.slint";
 import { Sidebar } from "components/sidebar.slint";
 import { AboutScreen, AppInfo } from "screens/about.slint";
+import { HomeScreen } from "screens/home.slint";
+import { Home } from "home.slint";
 import { LibraryScreen } from "screens/library.slint";
 import { LyricsScreen } from "screens/lyrics.slint";
 import { Lyrics, LyricsState } from "lyrics.slint";
@@ -22,7 +24,7 @@ import { ServersScreen } from "screens/servers.slint";
 import { SettingsScreen } from "screens/settings.slint";
 
 export {
-    App, AppInfo, Appearance, Catalogue, ChangeState, Choice, Finder, FolderState, LoginStorage, Lyrics, LyricsState, Picker, PickerState, Player, PlayTrouble, SignalVerdict, Problem, RowData, Rows, Section, Sections, ServerData, Servers, ServerState, ServerTrouble, Stage, ThemeChoice, Tokens
+    App, AppInfo, Appearance, Catalogue, ChangeState, Choice, Finder, FolderState, Home, LoginStorage, Lyrics, LyricsState, Picker, PickerState, Player, PlayTrouble, SignalVerdict, Problem, RowData, Rows, Section, Sections, ServerData, Servers, ServerState, ServerTrouble, Stage, ThemeChoice, Tokens
 }
 
 export component MainWindow inherits Window {
@@ -48,7 +50,7 @@ export component MainWindow inherits Window {
     if App.stage != Stage.failed: VerticalLayout {
         HorizontalLayout {
             vertical-stretch: 1;
-            Sidebar { }
+            Sidebar { compact: root.width < 960px; }
             Rectangle {
                 clip: true;
                 horizontal-stretch: 1;
@@ -56,8 +58,9 @@ export component MainWindow inherits Window {
                     // Not taken away, so that it is as it was once what covers it is closed.
                     visible: !root.covered;
                     for info in Sections.all: Rectangle {
-                        if info.section == Sections.current && info.empty-title != "" && !(info.section == Section.search && Catalogue.has-music): LibraryScreen { info: info; width: 100%; height: 100%; }
+                        if info.section == Sections.current && info.empty-title != "" && !((info.section == Section.search || info.section == Section.home) && Catalogue.has-music): LibraryScreen { info: info; width: 100%; height: 100%; }
                     }
+                    if Sections.current == Section.home && Catalogue.has-music: HomeScreen { width: 100%; height: 100%; }
                     if Sections.current == Section.search && Catalogue.has-music: SearchScreen { width: 100%; height: 100%; }
                     if Sections.current == Section.servers: ServersScreen { width: 100%; height: 100%; }
                     if Sections.current == Section.settings: SettingsScreen { width: 100%; height: 100%; }
@@ -67,6 +70,6 @@ export component MainWindow inherits Window {
                 if Picker.open: PickerScreen { width: 100%; height: 100%; }
             }
         }
-        PlayerBar { narrow: root.width < 900px; }
+        PlayerBar { narrow: root.width < 960px; }
     }
 }

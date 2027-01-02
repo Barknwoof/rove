@@ -8,7 +8,7 @@ use rove_app::{Change, PlayFrom, PlayProblem, RateChange, Repeat, Signal, TrackO
 use slint::{ComponentHandle as _, ModelRc, Timer, TimerMode, VecModel, Weak};
 
 use super::Spawn;
-use super::covers::Covers;
+use super::covers::{Covers, Size};
 use super::library::song_order;
 use super::lyrics;
 use super::rows::{duration, track_key, track_of};
@@ -340,7 +340,7 @@ fn show(player: &Player<'_>, core: &Core, covers: &Covers) {
     if let Some(now) = now {
         player.set_paused(now.paused);
         // Asked for at every tick, so it appears soon after it came.
-        player.set_cover(covers.get(now.artwork.as_ref()));
+        player.set_cover(covers.get(now.artwork.as_ref(), Size::Row));
         player.set_title(now.title.into());
         player.set_artist(now.artist.into());
         let elapsed = duration(now.position_ms.min(now.duration_ms));
@@ -409,6 +409,7 @@ fn show_signal(player: &Player<'_>, signal: Option<Signal>) {
     let codec = Some(signal.codec.to_uppercase()).filter(|codec| !codec.is_empty());
     let bits = signal.bit_depth.map(|bits| format!("{bits}-bit"));
     let rate = signal.sample_rate_hz.map(kilohertz);
+    player.set_codec(codec.clone().unwrap_or_default().into());
     let source: Vec<_> = [codec, bits, rate].into_iter().flatten().collect();
     player.set_source(source.join(" · ").into());
     player.set_device(signal.device.into());

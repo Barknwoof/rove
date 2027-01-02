@@ -63,11 +63,11 @@ Tracking is a fraction of the size and is tighter for large text. Rove uses the 
 - **Spacing:** `hairline` 1, `xxs` 2, `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24, `xxl` 32, `page` 40, `xxxl` 48. Within a group use `sm` or `md`. Between groups use `xl` or more, instead of a line.
 - **Radius:** `artwork` 4, `control` 6, `panel` 10, `full` for circles.
 - **Icon:** `sm` 16, `md` 20, `lg` 24, `hero` 56.
-- **Size:** `control` 36 high on desktop, `touch-target` 48 on phones, `sidebar` 232, `reading` 520, `artwork-hero` 200, `focus-ring` 2.
+- **Size:** `control` 36 high on desktop, `touch-target` 48 on phones, `nav-item` 32, `sidebar` 232, `rail` 64, `tile` 168, `play-button` 44, `player-artwork` 56, `reading` 520, `artwork-hero` 200, `focus-ring` 2.
 - **Motion:** `quick` 120 ms for state changes, `gentle` 200 ms for a change of view. Anything that moves must respect the reduced-motion setting of the system.
 
 ## Icons
-Lucide 1.96.0 (ISC, partly from Feather, MIT), with a 1.75 stroke. The sources and the licence are in `design/icons`. Desktop loads them directly. The Android vector drawables were converted from them and name their source. An icon in navigation always has a text label.
+Lucide 1.96.0 (ISC, partly from Feather, MIT), with a 1.75 stroke. The sources and the licence are in `design/icons`. Desktop loads them directly. The Android vector drawables were converted from them and name their source. An icon in navigation has a text label. Only the narrow desktop sidebar leaves it out, and shows it under the pointer. A button may be an icon alone if its name is a tooltip and its accessible label.
 
 ## Behaviour and accessibility
 - **Focus:** a 2 px accent ring with a 2 px gap, shown for keyboard focus and not after a click.
@@ -78,6 +78,27 @@ Lucide 1.96.0 (ISC, partly from Feather, MIT), with a 1.75 stroke. The sources a
 
 ## Sections
 Both shells list the same sections in the same order: Home, Search; Library: Albums, Artists, Songs, Genres, Playlists, Favourites, Recently added; Listening: Recently played, Statistics, Discovery; Rove: Servers, Settings, About. Now Playing, Queue and Lyrics come with playback and belong to the player, not to this list. On desktop, About must stay in the top-level navigation with the `AboutSlint` widget (LICENSING.md section 4).
+
+## Desktop components
+In `apps/desktop/ui/components`. Use these before making new ones; a screen sets no colour, size or font of its own.
+
+| Component | Use |
+|---|---|
+| `Page` | The frame of a screen that scrolls as a whole. Call its `reveal` from `item-focused`, so that the keyboard never leaves the visible part |
+| `MainButton` | The one main action of a page, filled. At most one per page |
+| `ActionButton` | Every other action with words. `quiet: true` leaves out the edge, for what is beside a heading |
+| `IconButton` | An action that everybody knows by its icon. `label` is required and becomes the tooltip. `can-be-on` and `on` for what stays on. `main` for play alone |
+| `Shelf` | A titled row of up to about 20 covers that moves sideways, from a `[RowData]`. `chosen` opens, `play` plays |
+| `TileFace` | How one cover with two lines looks. `Shelf` uses it; it has no keyboard or role of its own |
+| `RowList` | A list of any length. Only what is visible exists |
+| `SettingGroup`, `SwitchRow`, `ChoiceGroup` | Settings. `SwitchRow` for on and off, `ChoiceGroup` for one of a few |
+| `TextField`, `LevelSlider`, `EmptyState`, `Cover` | As their names say |
+
+In Rust, `screens/home.rs` has `Tiles`, a short list with covers in the size of a tile. Covers come in two sizes,
+`Size::Row` and `Size::Tile`, and share 64 MB.
+
+**Width.** Below 960 px the sidebar shows icons alone, and the player bar leaves out the signal and the volume slider.
+The smallest window is 720 by 520.
 
 ## Known gaps
 - No test with a real screen reader yet (spike S2).

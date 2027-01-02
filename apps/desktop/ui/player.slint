@@ -16,6 +16,8 @@ export global Player {
     // The signal path of the current track. `source` is such as "FLAC · 16-bit · 44.1 kHz".
     in property <SignalVerdict> verdict;
     in property <string> source;
+    // The first part of it, such as "FLAC". Empty when it is not known.
+    in property <string> codec;
     // The rate it is converted to, or empty.
     in property <string> resampled-to;
     in property <bool> volume-applied;

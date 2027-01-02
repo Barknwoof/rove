@@ -1,0 +1,45 @@
+import { Tokens } from "../tokens.slint";
+import { Home } from "../home.slint";
+import { Section, Sections } from "../sections.slint";
+import { Page } from "../components/page.slint";
+import { Shelf } from "../components/shelf.slint";
+import { BodyText } from "../components/text.slint";
+
+// Shelves of what is worth playing now.
+export component HomeScreen inherits Page {
+    title: @tr("Home");
+
+    init => { Home.refresh(); }
+
+    if Home.failed: BodyText {
+        color: Tokens.text-error;
+        text: @tr("Some of your music could not be read. Go to another section and come back to try again.");
+    }
+    if Home.new-albums.length > 0: Shelf {
+        title: @tr("New in your library");
+        rows: Home.new-albums;
+        more-label: @tr("All albums");
+        more => { Sections.current = Section.albums; }
+        chosen(row) => { Home.open-album(row); }
+        play(row) => { Home.play-album(row); }
+        item-focused(top, height) => { root.reveal(top, height); }
+    }
+    if Home.favourites.length > 0: Shelf {
+        title: @tr("Your favourites");
+        rows: Home.favourites;
+        more-label: @tr("All favourites");
+        more => { Sections.current = Section.favourites; }
+        chosen(row) => { Home.play-favourite(row); }
+        play(row) => { Home.play-favourite(row); }
+        item-focused(top, height) => { root.reveal(top, height); }
+    }
+    if Home.playlists.length > 0: Shelf {
+        title: @tr("Your playlists");
+        rows: Home.playlists;
+        more-label: @tr("All playlists");
+        more => { Sections.current = Section.playlists; }
+        chosen(row) => { Home.open-playlist(row); }
+        play(row) => { Home.play-playlist(row); }
+        item-focused(top, height) => { root.reveal(top, height); }
+    }
+}

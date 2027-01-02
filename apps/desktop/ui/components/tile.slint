@@ -1,0 +1,81 @@
+import { Tokens } from "../tokens.slint";
+import { Cover } from "cover.slint";
+import { DetailText, LabelText } from "text.slint";
+
+// How a tile looks: a cover with two lines below it, and a play button beside them under the pointer. Nothing is laid
+// over the cover. What holds it gives it a width, the accessible role and the keyboard.
+export component TileFace {
+    in property <image> picture;
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> has-detail: true;
+    in property <bool> loaded: true;
+    in property <bool> strong;
+    in property <bool> playable;
+    callback chosen();
+    callback play();
+
+    // The pointer's room around the cover and the text.
+    private property <length> room: Tokens.spacing-sm;
+    private property <bool> under-pointer: touch.has-hover || button.has-hover;
+    private property <length> text-height: Tokens.type-label.line-height
+        + (root.has-detail ? Tokens.spacing-xxs + Tokens.type-caption.line-height : 0px);
+
+    height: root.width + Tokens.spacing-sm + root.text-height;
+
+    touch := TouchArea {
+        x: -root.room;
+        y: -root.room;
+        width: root.width + 2 * root.room;
+        height: root.height + 2 * root.room;
+        mouse-cursor: pointer;
+        clicked => { root.chosen(); }
+
+        Rectangle {
+            border-radius: Tokens.radius-panel;
+            background: touch.pressed ? Tokens.surface-pressed : root.under-pointer ? Tokens.surface-hover : transparent;
+            animate background { duration: Tokens.motion-quick; }
+        }
+    }
+    Cover {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.width;
+        picture: root.picture;
+        mark-size: Tokens.icon-hero;
+    }
+    VerticalLayout {
+        x: 0px;
+        y: root.width + Tokens.spacing-sm;
+        width: root.width - (button.visible ? button.width + Tokens.spacing-sm : 0px);
+        height: root.text-height;
+        spacing: Tokens.spacing-xxs;
+        LabelText {
+            text: root.loaded ? root.title : "…";
+            strong: root.strong;
+        }
+        if root.has-detail: DetailText { text: root.detail; }
+    }
+    // For the pointer. With the keyboard, a tile is opened first.
+    button := TouchArea {
+        visible: root.playable && root.under-pointer;
+        x: root.width - self.width;
+        y: root.width + Tokens.spacing-sm;
+        width: Tokens.size-control;
+        height: self.width;
+        mouse-cursor: pointer;
+        clicked => { root.play(); }
+        Rectangle {
+            border-radius: self.width / 2;
+            background: button.pressed ? Tokens.accent-pressed : button.has-hover ? Tokens.accent-hover : Tokens.accent;
+            Image {
+                accessible-role: none;
+                width: Tokens.icon-sm;
+                height: Tokens.icon-sm;
+                source: @image-url("../../../../design/icons/play.svg");
+                colorize: Tokens.on-accent;
+            }
+        }
+    }
+}

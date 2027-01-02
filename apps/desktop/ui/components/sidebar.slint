@@ -7,6 +7,8 @@ import { CaptionText } from "text.slint";
 
 // The top-level navigation: one Tab stop, arrow keys inside.
 export component Sidebar inherits Rectangle {
+    // Icons alone, for a narrow window.
+    in property <bool> compact;
     private property <int> focus-target: -1;
 
     function reveal(top: length, bottom: length) {
@@ -17,13 +19,14 @@ export component Sidebar inherits Rectangle {
         }
     }
 
-    width: Tokens.size-sidebar;
+    width: root.compact ? Tokens.size-rail : Tokens.size-sidebar;
     background: Tokens.surface-sidebar;
     accessible-role: navigation;
     accessible-label: @tr("Sections");
 
     view := ScrollView {
         horizontal-scrollbar-policy: always-off;
+        vertical-scrollbar-policy: root.compact ? always-off : as-needed;
 
         VerticalLayout {
             padding: Tokens.spacing-md;
@@ -33,14 +36,16 @@ export component Sidebar inherits Rectangle {
             accessible-item-count: Sections.all.length;
 
             for info[index] in Sections.all: entry := VerticalLayout {
-                if Sections.group(info.section) != "": VerticalLayout {
+                if root.compact && Sections.group(info.section) != "": Rectangle { height: Tokens.spacing-lg; }
+                if !root.compact && Sections.group(info.section) != "": VerticalLayout {
                     padding-left: Tokens.spacing-md;
-                    padding-top: Tokens.spacing-xl;
+                    padding-top: Tokens.spacing-lg;
                     padding-bottom: Tokens.spacing-sm;
                     CaptionText { text: Sections.group(info.section); }
                 }
                 NavItem {
                     label: info.title;
+                    compact: root.compact;
                     icon: info.icon;
                     selected: info.section == Sections.current;
                     index: index;

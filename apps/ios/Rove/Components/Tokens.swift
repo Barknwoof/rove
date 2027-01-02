@@ -141,7 +141,12 @@ enum RoveIcon {
 enum RoveSize {
     static let control: CGFloat = 36
     static let touchTarget: CGFloat = 48
+    static let navItem: CGFloat = 32
     static let sidebar: CGFloat = 232
+    static let rail: CGFloat = 64
+    static let playerArtwork: CGFloat = 56
+    static let playButton: CGFloat = 44
+    static let tile: CGFloat = 168
     static let reading: CGFloat = 520
     static let artworkHero: CGFloat = 200
     static let focusRing: CGFloat = 2

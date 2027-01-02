@@ -9,8 +9,10 @@ export component NavItem inherits Pressable {
     in property <bool> selected;
     in property <int> index;
     in property <int> count;
+    // Shows the icon alone. The name then shows when the pointer rests on it, and while the keyboard is on it.
+    in property <bool> compact;
 
-    height: Tokens.size-control;
+    height: root.compact ? Tokens.size-control : Tokens.size-nav-item;
     tab-stop: root.selected;
 
     accessible-role: list-item;
@@ -30,9 +32,10 @@ export component NavItem inherits Pressable {
         animate background { duration: Tokens.motion-quick; }
 
         HorizontalLayout {
-            padding-left: Tokens.spacing-md;
-            padding-right: Tokens.spacing-md;
+            padding-left: root.compact ? 0px : Tokens.spacing-md;
+            padding-right: self.padding-left;
             spacing: Tokens.spacing-md;
+            alignment: root.compact ? center : stretch;
 
             VerticalLayout {
                 alignment: center;
@@ -44,11 +47,13 @@ export component NavItem inherits Pressable {
                     colorize: root.selected ? Tokens.accent : Tokens.text-secondary;
                 }
             }
-            LabelText {
+            if !root.compact: LabelText {
                 text: root.label;
                 strong: root.selected;
                 horizontal-stretch: 1;
             }
         }
     }
+
+    if root.compact: Tooltip { text: @markdown("\{root.label}"); }
 }

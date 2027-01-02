@@ -42,6 +42,8 @@ fn main() -> Result<(), slint::PlatformError> {
     slint::BackendSelector::new()
         .with_winit_custom_application_handler(CloseAtExit(Rc::clone(&at_exit)))
         .select()?;
+    // Fails only where there is no Wayland. It is the name of the desktop file, which has the icon.
+    let _ = slint::set_xdg_app_id("app.rove.Rove");
     let window = ui::MainWindow::new()?;
     frame_times::record_if_asked(&window);
     let screens = screens::connect(&window, startup, screens::on_the_event_loop);

@@ -1,0 +1,167 @@
+import { Tokens } from "../tokens.slint";
+import { ActionButton } from "action-button.slint";
+import { IconButton } from "icon-button.slint";
+import { RowData } from "row-list.slint";
+import { HeadingText } from "text.slint";
+import { TileFace } from "tile.slint";
+
+// A titled row of tiles that moves sideways, for up to some dozens of them. One Tab stop; the arrow keys move inside.
+export component Shelf {
+    in property <string> title;
+    in property <[RowData]> rows;
+    // Set it to offer the whole list, for example "All albums".
+    in property <string> more-label;
+    // A play button under the pointer.
+    in property <bool> playable: true;
+    callback more();
+    callback chosen(row: int);
+    callback play(row: int);
+    // It took the keyboard focus. `top` is its position in the window.
+    callback item-focused(top: length, height: length);
+
+    private property <length> step: Tokens.size-tile + Tokens.spacing-xl;
+    // Room for what the pointer and the focus show around a tile.
+    private property <length> edge: Tokens.spacing-sm + 2 * Tokens.size-focus-ring;
+    private property <length> hidden: max(0px, view.content-width - view.width);
+    private property <int> current: -1;
+    private property <bool> keyboard-focus;
+
+    function scroll-to(value: length) {
+        view.content-x = clamp(value, -root.hidden, 0px);
+    }
+
+    function go-to(index: int) {
+        if (root.rows.length == 0) {
+            return;
+        }
+        root.current = clamp(index, 0, root.rows.length - 1);
+        if (root.current * root.step + view.content-x < 0px) {
+            root.scroll-to(-root.current * root.step);
+        } else if ((root.current + 1) * root.step + view.content-x > root.width + Tokens.spacing-xl) {
+            root.scroll-to(root.width + Tokens.spacing-xl - (root.current + 1) * root.step);
+        }
+    }
+
+    forward-focus: scope;
+    private property <length> tile-height: Tokens.size-tile + Tokens.spacing-sm + Tokens.type-label.line-height
+        + Tokens.spacing-xxs + Tokens.type-caption.line-height;
+
+    // Fixed, because whether the arrow buttons are there depends on the width.
+    height: Tokens.size-control + Tokens.spacing-md + root.tile-height;
+    min-width: 0px;
+    preferred-width: 0px;
+    horizontal-stretch: 1;
+
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        spacing: Tokens.spacing-md;
+        HorizontalLayout {
+            height: Tokens.size-control;
+            spacing: Tokens.spacing-xs;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                HeadingText { text: root.title; }
+            }
+            if root.more-label != "": ActionButton {
+                quiet: true;
+                label: root.more-label;
+                activated => { root.more(); }
+            }
+            if root.hidden > 0px: IconButton {
+                label: @tr("Earlier in {0}", root.title);
+                icon: @image-url("../../../../design/icons/back.svg");
+                tab-stop: false;
+                activated => { root.scroll-to(view.content-x + max(root.step, root.width - root.step)); }
+            }
+            if root.hidden > 0px: IconButton {
+                label: @tr("Further in {0}", root.title);
+                icon: @image-url("../../../../design/icons/forward.svg");
+                tab-stop: false;
+                activated => { root.scroll-to(view.content-x - max(root.step, root.width - root.step)); }
+            }
+        }
+        scope := FocusScope {
+            focus-on-click: false;
+            accessible-role: list;
+            accessible-label: root.title;
+            accessible-item-count: root.rows.length;
+            accessible-delegate-focus: root.current;
+            focus-gained(reason) => {
+                root.keyboard-focus = reason != FocusReason.pointer-click;
+                root.go-to(root.current);
+                root.item-focused(self.absolute-position.y, self.height);
+            }
+            key-pressed(event) => {
+                root.keyboard-focus = true;
+                if (event.text == Key.RightArrow) {
+                    root.go-to(root.current + 1);
+                } else if (event.text == Key.LeftArrow) {
+                    root.go-to(root.current - 1);
+                } else if (event.text == Key.Home) {
+                    root.go-to(0);
+                } else if (event.text == Key.End) {
+                    root.go-to(root.rows.length - 1);
+                } else if (event.text == Key.Return && root.current >= 0) {
+                    root.chosen(root.current);
+                } else {
+                    return reject;
+                }
+                return accept;
+            }
+
+            view := Flickable {
+                x: -root.edge;
+                y: -root.edge;
+                // To the edge of the page on the right, so that it is seen to go on.
+                width: root.width + root.edge + Tokens.spacing-page;
+                height: parent.height + 2 * root.edge;
+                content-width: root.rows.length * root.step - Tokens.spacing-xl + root.edge + Tokens.spacing-page;
+                content-height: self.height;
+
+                for data[index] in root.rows: Rectangle {
+                    x: root.edge + index * root.step;
+                    y: root.edge;
+                    width: Tokens.size-tile;
+                    height: face.height;
+
+                    accessible-role: list-item;
+                    accessible-label: data.artist != "" ? @tr("{0}, {1}", data.title, data.artist) : data.title;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: index == root.current;
+                    accessible-item-index: index;
+                    accessible-item-count: root.rows.length;
+                    accessible-action-default => { root.chosen(index); }
+
+                    face := TileFace {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        picture: data.cover;
+                        title: data.title;
+                        detail: data.is-playlist ? @tr("{n} song" | "{n} songs" % data.songs) : data.artist;
+                        loaded: data.loaded;
+                        playable: root.playable;
+                        chosen => {
+                            root.current = index;
+                            root.chosen(index);
+                        }
+                        play => { root.play(index); }
+                    }
+                    if scope.has-focus && root.keyboard-focus && index == root.current: Rectangle {
+                        x: -Tokens.spacing-sm - Tokens.size-focus-ring;
+                        y: self.x;
+                        width: parent.width - 2 * self.x;
+                        height: parent.height - 2 * self.x;
+                        border-width: Tokens.size-focus-ring;
+                        border-color: Tokens.accent;
+                        border-radius: Tokens.radius-panel + Tokens.size-focus-ring;
+                    }
+                }
+            }
+        }
+    }
+}

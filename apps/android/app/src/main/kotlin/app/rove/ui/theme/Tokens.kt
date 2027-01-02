@@ -253,7 +253,12 @@ object RoveIcon {
 object RoveSize {
     val Control = 36.dp
     val TouchTarget = 48.dp
+    val NavItem = 32.dp
     val Sidebar = 232.dp
+    val Rail = 64.dp
+    val PlayerArtwork = 56.dp
+    val PlayButton = 44.dp
+    val Tile = 168.dp
     val Reading = 520.dp
     val ArtworkHero = 200.dp
     val FocusRing = 2.dp
