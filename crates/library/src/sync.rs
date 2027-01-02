@@ -35,9 +35,23 @@ impl Synced {
     }
 }
 
+/// What a run is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wanted {
+    /// What changed since the last run, as far as the source can tell.
+    News,
+    /// The whole library.
+    Everything,
+}
+
 /// Where the next batch continues: in a run that was cut off, or after the last complete one. `None` reads everything.
-pub fn place(conn: &Connection, source: &SourceId) -> Result<Option<Cursor>, DbError> {
+pub fn place(
+    conn: &Connection,
+    source: &SourceId,
+    wanted: Wanted,
+) -> Result<Option<Cursor>, DbError> {
     let state = sync_state::get(conn, source, CATALOGUE)?;
+    let state = state.filter(|state| wanted == Wanted::News || state.finished_ms.is_none());
     Ok(state.and_then(|state| state.cursor).map(Cursor))
 }
 

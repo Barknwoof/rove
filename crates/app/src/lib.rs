@@ -32,7 +32,7 @@ pub use rove_audio::{
 };
 /// The rows that views return, and their orders.
 pub use rove_db::repo::browse::{AlbumOrder, AlbumRow, ArtistRow, TrackOrder, TrackRow};
-pub use rove_library::sync::Synced;
+pub use rove_library::sync::{Synced, Wanted};
 pub use rove_provider::Capabilities;
 pub use servers::{NewServer, ServerInfo};
 pub use session::{Platform, Rove, SystemClock, VersionInfo};

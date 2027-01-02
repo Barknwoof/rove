@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-use rove_app::{NewServer, OpId, ServerInfo};
+use rove_app::{NewServer, OpId, ServerInfo, Wanted};
 use rove_types::{ErrorKind, RoveError, Secret, SourceId};
 use slint::{ComponentHandle as _, Model as _, ModelRc, VecModel};
 
@@ -45,7 +45,8 @@ impl ServerList {
         let me = list.me.clone();
         servers.on_read(move |row| {
             if let (Some(list), Ok(row)) = (me.upgrade(), usize::try_from(row)) {
-                list.read(row);
+                // Who asks for it has a reason to doubt what Rove has.
+                list.read(row, Wanted::Everything);
             }
         });
         let me = list.me.clone();
@@ -66,7 +67,7 @@ impl ServerList {
                 Ok(known) => {
                     for server in known {
                         let row = list.show(server);
-                        list.read(row);
+                        list.read(row, Wanted::News);
                     }
                 }
                 Err(error) => tracing::error!(%error, "the servers could not be listed"),
@@ -137,20 +138,20 @@ impl ServerList {
             match added {
                 Ok(server) => {
                     let row = list.show(server);
-                    list.read(row);
+                    list.read(row, Wanted::News);
                 }
                 Err(error) => tracing::warn!(%error, "a server was not added"),
             }
         }));
     }
 
-    fn read(&self, row: usize) {
+    fn read(&self, row: usize, wanted: Wanted) {
         let (id, op) = match self.sources.borrow_mut().get_mut(row) {
             Some((id, op @ None)) => (id.clone(), *op.insert(self.core.new_operation())),
             _ => return,
         };
         self.set_state(row, ServerState::Reading, ServerTrouble::None);
-        let read = self.core.sync_source(op, id.clone());
+        let read = self.core.sync_source(op, id.clone(), wanted);
         let me = self.me.clone();
         (self.spawn)(Box::pin(async move {
             let read = read.await;

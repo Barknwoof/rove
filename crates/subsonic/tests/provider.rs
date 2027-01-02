@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::{API_KEY, Kind, PASSWORD, Server, USER, file, password, provider};
@@ -127,6 +128,44 @@ async fn a_scan_finds_everything_on_every_kind_of_server() {
             assert_eq!(ids(&items), EVERYTHING);
         }
     }
+}
+
+#[tokio::test]
+async fn a_library_without_news_is_not_read_again() {
+    async fn run(provider: &SubsonicProvider, mut after: Option<Cursor>) -> (usize, Cursor) {
+        let mut items = 0;
+        loop {
+            let batch = provider.catalogue().changes(after, 4).await.unwrap();
+            items += batch.items.len();
+            if !batch.more {
+                return (items, batch.next);
+            }
+            after = Some(batch.next);
+        }
+    }
+    let last_scan = Arc::new(Mutex::new("2027-01-02T09:11:06.450460453+05:30"));
+    let server = Server::start(Kind {
+        last_scan: Some(last_scan.clone()),
+        ..Kind::open()
+    })
+    .await;
+    let provider = server.provider();
+    let (all, end) = run(&provider, None).await;
+    assert!(all > 0);
+    let asked = server.count("search3");
+    let (none, end) = run(&provider, Some(end)).await;
+    assert_eq!((none, server.count("search3")), (0, asked));
+
+    *last_scan.lock().unwrap() = "2027-01-02T10:00:00Z";
+    let (again, end) = run(&provider, Some(end)).await;
+    assert_eq!(again, all);
+
+    // While the server scans, nothing is sure, also not for the next time.
+    *last_scan.lock().unwrap() = "now";
+    let (again, end) = run(&provider, Some(end)).await;
+    assert_eq!(again, all);
+    *last_scan.lock().unwrap() = "2027-01-02T10:00:00Z";
+    assert_eq!(run(&provider, Some(end)).await.0, all);
 }
 
 #[tokio::test]

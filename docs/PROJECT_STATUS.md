@@ -44,13 +44,15 @@ Started on 2027-01-02. To try it: `cargo run --release -p rove-desktop`, then Se
 | `rove-subsonic`: sign-in by password or API key, extensions, reading the library, artwork, streams | Done. Passes the contract suite against a small server in the tests, and against a real Navidrome 0.66.0 each night and when the crate changes (`tools/navidrome/test.sh`) |
 | `rove-library`: sync into the database. `rove-app`: adding a server, keeping its login in the secret store | Done, tested against a provider and a small server in the tests. A run that is cut off goes on where it was |
 | Playing the stored files of a server | Done, tested against a virtual device and small servers in the tests. Tracks join without a gap, a seek fetches only what is missing, and a break in the network holds the place. If the server cannot be reached at all, playback pauses there instead of skipping on |
-| Desktop: the Servers screen adds, reads and removes servers. Each is read again at every start | Done, tested. Seen in a Linux window on a virtual display with a real Navidrome 0.66.0 |
+| Desktop: the Servers screen adds, reads and removes servers. Each is asked for news at every start | Done, tested. Seen in a Linux window on a virtual display with a real Navidrome 0.66.0 |
 | Search, favourites, ratings, playlists, lyrics, play reports, server queue | Not started |
 | Downloads, offline, pending writes, stream cache | Not started |
 
 Known gaps of `rove-subsonic`:
 - The API has no list of changes, so every read of the library is a full one. 3,000 tracks took 0.3 s on one machine.
-  The sync does not find out cheaply that nothing changed yet.
+  A start reads nothing if the server has not scanned its folders since the last read, which is at most a day old.
+  Until then, stars, ratings and play counts from other apps do not show up, unless "Read again" is pressed. Servers that
+  do not report `lastScan`, which is an addition of Navidrome, are read in full at every start.
 - A server that refuses the salted sign-in (error 41, for example with LDAP) is reported as unsupported. Rove does not
   fall back to sending the password itself.
 - Up to 32 MB of a track are read ahead and kept in memory, for two tracks at most. Nothing is kept on disk yet. Going

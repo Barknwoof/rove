@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::{Bench, PATIENCE, wait};
-use rove_app::{NewServer, PcmMut, PlayFrom, Playback, TrackOrder};
+use rove_app::{NewServer, PcmMut, PlayFrom, Playback, Synced, TrackOrder, Wanted};
 use rove_types::Secret;
 use speaker::Speaker;
 
@@ -53,12 +53,17 @@ fn a_real_server_is_read_and_played() {
     let id = wait(rove.add_server(rove.new_operation(), server())).unwrap();
     println!("signed in after {:?}", start.elapsed());
     let start = Instant::now();
-    let synced = wait(rove.sync_source(rove.new_operation(), id.clone())).unwrap();
+    let synced = wait(rove.sync_source(rove.new_operation(), id.clone(), Wanted::News)).unwrap();
     println!("read {synced:?} in {:?}", start.elapsed());
     assert!(synced.tracks > 1);
     let start = Instant::now();
-    wait(rove.sync_source(rove.new_operation(), id)).unwrap();
+    let news = wait(rove.sync_source(rove.new_operation(), id.clone(), Wanted::News)).unwrap();
+    println!("asked for news in {:?}", start.elapsed());
+    assert_eq!(news, Synced::default());
+    let start = Instant::now();
+    let again = wait(rove.sync_source(rove.new_operation(), id, Wanted::Everything)).unwrap();
     println!("read again in {:?}", start.elapsed());
+    assert_eq!(again, synced);
 
     let speaker = Speaker::default();
     let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
