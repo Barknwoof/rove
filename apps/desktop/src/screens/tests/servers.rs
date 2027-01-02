@@ -305,3 +305,38 @@ fn play_counts_can_be_left_alone() {
     let window = open_in(&folder);
     assert!(!window.global::<Player>().get_report_plays());
 }
+
+#[test]
+fn an_artist_opens_then_an_album_and_back() {
+    let server = Server::start(&["joined/first.flac", "joined/second.flac"]);
+    let window = open();
+    add(&window, &server.url);
+    let catalogue = window.global::<Catalogue>();
+    catalogue.invoke_changed();
+    window.global::<Sections>().set_current(Section::Artists);
+    settle();
+    settle();
+    click(&window, "Mara Voss");
+    settle();
+    assert!(has_label(&window, "Back to Artists"));
+    assert!(has_label(&window, "1 album"));
+    click(&window, "Night Drive, Mara Voss");
+    settle();
+    assert!(has_label(&window, "Back to Mara Voss"));
+    assert!(has_label(&window, "Mara Voss · 2 songs"));
+    click(&window, "Play");
+    let start = Instant::now();
+    while window
+        .core()
+        .now_playing()
+        .is_none_or(|now| now.title != "Song 0")
+    {
+        assert!(start.elapsed() < Duration::from_secs(20), "nothing plays");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    click(&window, "Back to Mara Voss");
+    assert!(has_label(&window, "1 album"));
+    click(&window, "Back to Artists");
+    assert_eq!(catalogue.get_depth(), 0);
+    assert!(has_label(&window, "1 artist"));
+}

@@ -1,5 +1,5 @@
 import { Tokens } from "../tokens.slint";
-import { Catalogue } from "../catalogue.slint";
+import { Catalogue, Rows } from "../catalogue.slint";
 import { Player } from "../player.slint";
 import { ActionButton } from "../components/action-button.slint";
 import { Section, SectionInfo, Sections } from "../sections.slint";
@@ -45,11 +45,15 @@ component ListScreen {
     in property <SectionInfo> info;
     private property <int> count: Catalogue.rows.length;
     private property <string> title: Catalogue.inside ? Catalogue.inside-title : root.info.title;
-    private property <bool> inside: Catalogue.inside;
-    // The playlist that was opened, to come back to it.
-    private property <int> opened: -1;
-    changed inside => { list.start-at(root.inside ? -1 : root.opened); }
-    private property <bool> songs: Catalogue.inside || Catalogue.lists-songs(root.info.section);
+    private property <int> depth: Catalogue.depth;
+    changed depth => { list.start-at(Catalogue.start-row); }
+
+    pure function counted() -> string {
+        if (Catalogue.shown == Rows.songs) { return @tr("{n} song" | "{n} songs" % root.count); }
+        if (Catalogue.shown == Rows.albums) { return @tr("{n} album" | "{n} albums" % root.count); }
+        if (Catalogue.shown == Rows.playlists) { return @tr("{n} playlist" | "{n} playlists" % root.count); }
+        return @tr("{n} artist" | "{n} artists" % root.count);
+    }
 
     accessible-role: main;
     accessible-label: root.title;
@@ -61,19 +65,22 @@ component ListScreen {
             spacing: Tokens.spacing-sm;
             if Catalogue.inside: HorizontalLayout {
                 alignment: start;
+                spacing: Tokens.spacing-sm;
                 ActionButton {
-                    label: @tr("Back to {0}", root.info.title);
-                    activated => { Catalogue.show(root.info.section); }
+                    label: @tr("Back to {0}", Catalogue.outside-title != "" ? Catalogue.outside-title : root.info.title);
+                    activated => { Catalogue.back(root.info.section); }
+                }
+                if Catalogue.shown == Rows.songs && root.count > 0: ActionButton {
+                    label: @tr("Play");
+                    activated => { Catalogue.play-inside(0); }
                 }
             }
             DisplayText { text: root.title; }
             CaptionText {
                 color: Catalogue.failed ? Tokens.text-error : Tokens.text-secondary;
                 text: Catalogue.failed ? @tr("Some of this list could not be read. Scroll to try again.")
-                    : root.songs ? @tr("{n} song" | "{n} songs" % root.count)
-                    : root.info.section == Section.albums ? @tr("{n} album" | "{n} albums" % root.count)
-                    : root.info.section == Section.playlists ? @tr("{n} playlist" | "{n} playlists" % root.count)
-                    : @tr("{n} artist" | "{n} artists" % root.count);
+                    : Catalogue.inside-detail != "" ? Catalogue.inside-detail + " · " + root.counted()
+                    : root.counted();
             }
         }
         Rectangle {
@@ -81,21 +88,18 @@ component ListScreen {
                 label: root.title;
                 rows: Catalogue.rows;
                 playing-key: Player.playing-key;
-                has-second-line: root.info.section != Section.artists;
-                has-album: root.songs;
+                has-second-line: Catalogue.shown != Rows.artists;
+                has-album: Catalogue.shown == Rows.songs;
                 can-leave: Catalogue.inside;
-                left => { Catalogue.show(root.info.section); }
+                left => { Catalogue.back(root.info.section); }
                 favourite-chosen(key, favourite) => { Catalogue.set-favourite(key, favourite); }
                 activated => {
-                    if (Catalogue.inside) {
-                        Catalogue.play-inside(self.current);
-                    } else if (root.info.section == Section.playlists) {
-                        root.opened = self.current;
+                    if (Catalogue.shown != Rows.songs) {
                         Catalogue.open(self.current);
-                    } else if (Catalogue.lists-songs(root.info.section)) {
+                    } else if (Catalogue.inside) {
+                        Catalogue.play-inside(self.current);
+                    } else {
                         Player.play-song(self.current);
-                    } else if (root.info.section == Section.albums) {
-                        Player.play-album(self.current);
                     }
                 }
             }

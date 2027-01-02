@@ -11,7 +11,7 @@ use super::covers::Covers;
 use super::player;
 use super::rows::{PagedRows, track_of};
 use crate::core::Core;
-use crate::ui::{Catalogue, Finder, MainWindow, Section, Sections};
+use crate::ui::{Catalogue, Finder, MainWindow, Rows, Section, Sections};
 
 pub struct Library {
     window: slint::Weak<MainWindow>,
@@ -20,18 +20,49 @@ pub struct Library {
     spawn: Spawn,
     /// The list of the current section. There is one at a time.
     list: RefCell<Option<Rc<PagedRows>>>,
-    /// The playlist whose songs are shown.
-    inside: RefCell<Option<Inside>>,
+    /// What was opened, from the section inwards. The last one is shown.
+    inside: RefCell<Vec<Inside>>,
     /// Counts the lists that were asked for, so that a late answer for an earlier one is dropped.
     turn: Cell<u64>,
     refresh: Cell<Refresh>,
     me: Weak<Self>,
 }
 
+/// Something that was opened from a list.
 #[derive(Clone)]
 struct Inside {
-    playlist: i64,
+    what: What,
     title: SharedString,
+    /// Such as the artist and the year of an album.
+    detail: SharedString,
+    /// Where it was in its list, to come back to it.
+    row: i32,
+}
+
+#[derive(Clone, Copy)]
+enum What {
+    Album(i64),
+    Artist(i64),
+    Playlist(i64),
+}
+
+impl What {
+    fn view(self) -> ViewKind {
+        match self {
+            Self::Album(id) => ViewKind::AlbumTracks(id),
+            Self::Artist(id) => ViewKind::ArtistAlbums(id),
+            Self::Playlist(id) => ViewKind::PlaylistTracks(id),
+        }
+    }
+}
+
+fn rows_of(view: ViewKind) -> Rows {
+    match view {
+        ViewKind::Tracks(_) | ViewKind::AlbumTracks(_) | ViewKind::PlaylistTracks(_) => Rows::Songs,
+        ViewKind::Albums(_) | ViewKind::ArtistAlbums(_) => Rows::Albums,
+        ViewKind::Artists => Rows::Artists,
+        ViewKind::Playlists => Rows::Playlists,
+    }
 }
 
 /// A scan sends ten changes a second. They must not pile up behind a slow disk.
@@ -93,7 +124,7 @@ impl Library {
         let weak = Rc::downgrade(&library);
         catalogue.on_show(move |section| {
             if let Some(library) = weak.upgrade() {
-                library.show(section, None);
+                library.leave(section, 0);
             }
         });
         let weak = Rc::downgrade(&library);
@@ -105,11 +136,20 @@ impl Library {
         let weak = Rc::downgrade(&library);
         catalogue.on_play_inside(move |row| {
             if let (Some(library), Ok(row)) = (weak.upgrade(), u32::try_from(row)) {
-                let inside = library.inside.borrow().clone();
-                if let Some(Inside { playlist: id, .. }) = inside {
-                    let from = PlayFrom::Playlist { id, row };
-                    player::play(&library.core, library.spawn, from);
-                }
+                let what = library.inside.borrow().last().map(|inside| inside.what);
+                let from = match what {
+                    Some(What::Album(id)) => PlayFrom::Album { id, row },
+                    Some(What::Playlist(id)) => PlayFrom::Playlist { id, row },
+                    Some(What::Artist(_)) | None => return,
+                };
+                player::play(&library.core, library.spawn, from);
+            }
+        });
+        let weak = Rc::downgrade(&library);
+        catalogue.on_back(move |section| {
+            if let Some(library) = weak.upgrade() {
+                let depth = library.inside.borrow().len();
+                library.leave(section, depth.saturating_sub(1));
             }
         });
         let weak = Rc::downgrade(&library);
@@ -145,38 +185,70 @@ impl Library {
             _ => {
                 if let Some(window) = self.window.upgrade() {
                     let inside = self.inside.borrow().clone();
-                    self.show(window.global::<Sections>().get_current(), inside);
+                    self.show(window.global::<Sections>().get_current(), inside, -1);
                 }
             }
         }
     }
 
-    /// Opens the playlist at this row.
+    /// Opens the album, artist or playlist at this row.
     fn open(&self, row: u32) {
-        let named = (self.list.borrow().as_ref()).and_then(|list| list.named(row));
-        let Some((playlist, title)) = named else {
+        let Some(window) = self.window.upgrade() else {
             return;
         };
-        self.show(Section::Playlists, Some(Inside { playlist, title }));
-        let refreshed = self.core.refresh_playlist(playlist);
-        (self.spawn)(Box::pin(async move {
-            // What was stored is shown anyway.
-            if let Err(error) = refreshed.await {
-                tracing::warn!(%error, "a playlist was not read again");
-            }
-        }));
+        let named = (self.list.borrow().as_ref()).and_then(|list| list.named(row));
+        let Some((id, data)) = named else {
+            return;
+        };
+        let what = match window.global::<Catalogue>().get_shown() {
+            Rows::Albums => What::Album(id),
+            Rows::Artists => What::Artist(id),
+            Rows::Playlists => What::Playlist(id),
+            Rows::Songs => return,
+        };
+        let details = [data.artist.as_str(), data.trailing.as_str()];
+        let details: Vec<_> = details
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .collect();
+        let mut inside = self.inside.borrow().clone();
+        inside.push(Inside {
+            what,
+            title: data.title,
+            detail: details.join(" · ").into(),
+            row: i32::try_from(row).unwrap_or(-1),
+        });
+        self.show(window.global::<Sections>().get_current(), inside, -1);
+        if let What::Playlist(id) = what {
+            let refreshed = self.core.refresh_playlist(id);
+            (self.spawn)(Box::pin(async move {
+                // What was stored is shown anyway.
+                if let Err(error) = refreshed.await {
+                    tracing::warn!(%error, "a playlist was not read again");
+                }
+            }));
+        }
     }
 
-    /// Opens the list of a section, if it has one, or what is inside one of its rows.
-    fn show(&self, section: Section, inside: Option<Inside>) {
+    /// Goes back until only so many things are open.
+    fn leave(&self, section: Section, depth: usize) {
+        let mut inside = self.inside.borrow().clone();
+        let left = inside.get(depth).map_or(-1, |inside| inside.row);
+        inside.truncate(depth);
+        self.show(section, inside, left);
+    }
+
+    /// Opens the list of a section, if it has one, or what was opened in it. It starts at the row `start`, or at the
+    /// top if that is -1.
+    fn show(&self, section: Section, inside: Vec<Inside>, start: i32) {
         let turn = self.turn.get() + 1;
         self.turn.set(turn);
-        let kind = match &inside {
-            Some(inside) => Some(ViewKind::PlaylistTracks(inside.playlist)),
+        let kind = match inside.last() {
+            Some(inside) => Some(inside.what.view()),
             None => kind(section),
         };
         let Some(kind) = kind else {
-            self.set_list(None, None);
+            self.set_list(None, Vec::new());
             return;
         };
         let opened = self.core.open_view(kind);
@@ -207,11 +279,16 @@ impl Library {
                             }
                         },
                     );
+                    if let Some(window) = me.window.upgrade() {
+                        let catalogue = window.global::<Catalogue>();
+                        catalogue.set_shown(rows_of(kind));
+                        catalogue.set_start_row(start);
+                    }
                     me.set_list(Some(rows), inside);
                 }
                 Err(error) => {
                     tracing::error!(%error, "a list could not be opened");
-                    me.set_list(None, None);
+                    me.set_list(None, Vec::new());
                 }
             }
             if let Some(window) = me.window.upgrade() {
@@ -220,12 +297,15 @@ impl Library {
         }));
     }
 
-    fn set_list(&self, list: Option<Rc<PagedRows>>, inside: Option<Inside>) {
+    fn set_list(&self, list: Option<Rc<PagedRows>>, inside: Vec<Inside>) {
         if let Some(window) = self.window.upgrade() {
             let catalogue = window.global::<Catalogue>();
-            catalogue.set_inside(inside.is_some());
-            let title = inside.as_ref().map(|inside| inside.title.clone());
-            catalogue.set_inside_title(title.unwrap_or_default());
+            catalogue.set_depth(i32::try_from(inside.len()).unwrap_or(i32::MAX));
+            let title = |from: Option<&Inside>| from.map(|one| one.title.clone());
+            catalogue.set_inside_title(title(inside.last()).unwrap_or_default());
+            let detail = inside.last().map(|one| one.detail.clone());
+            catalogue.set_inside_detail(detail.unwrap_or_default());
+            catalogue.set_outside_title(title(inside.iter().rev().nth(1)).unwrap_or_default());
             let rows = list.clone().map_or_else(ModelRc::default, ModelRc::from);
             catalogue.set_rows(rows);
         }

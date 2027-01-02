@@ -30,6 +30,10 @@ pub enum ViewKind {
     Albums(AlbumOrder),
     /// By sort name.
     Artists,
+    /// An album in playing order, by its [`AlbumRow::id`].
+    AlbumTracks(i64),
+    /// The albums of an artist, oldest first, then others with a song of the artist, by its [`ArtistRow::id`].
+    ArtistAlbums(i64),
     /// By name.
     Playlists,
     /// What is in a playlist, in its order, by its [`PlaylistRow::id`].
@@ -74,9 +78,12 @@ impl ViewKind {
     /// Includes the other kinds whose data a row shows: a track shows its album's title and cover.
     fn version(self, revisions: Revisions) -> u64 {
         match self {
-            Self::Tracks(_) => revisions.tracks.max(revisions.albums),
+            Self::Tracks(_) | Self::AlbumTracks(_) => revisions.tracks.max(revisions.albums),
             Self::Albums(_) => revisions.albums,
             Self::Artists => revisions.artists,
+            Self::ArtistAlbums(_) => {
+                (revisions.albums.max(revisions.artists)).max(revisions.tracks)
+            }
             Self::Playlists => revisions.playlists.max(revisions.tracks),
             Self::PlaylistTracks(_) => {
                 (revisions.playlists.max(revisions.tracks)).max(revisions.albums)
@@ -88,7 +95,23 @@ impl ViewKind {
         fn pack<T>(rows: Rows<T>, wrap: fn(Vec<T>) -> ViewRows) -> (u32, ViewRows) {
             (rows.total, wrap(rows.rows))
         }
+        /// For lists that are short enough to be read as a whole.
+        fn cut<T>(rows: Vec<T>, page: Page) -> Rows<T> {
+            let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+            let rows = rows.into_iter().skip(page.offset as usize);
+            Rows {
+                rows: rows.take(page.limit as usize).collect(),
+                total,
+            }
+        }
         Ok(match self {
+            Self::AlbumTracks(id) => {
+                pack(cut(browse::album_tracks(conn, id)?, page), ViewRows::Tracks)
+            }
+            Self::ArtistAlbums(id) => pack(
+                cut(browse::artist_albums(conn, id)?, page),
+                ViewRows::Albums,
+            ),
             Self::Tracks(order) => pack(browse::tracks(conn, order, page)?, ViewRows::Tracks),
             Self::Albums(order) => pack(browse::albums(conn, order, page)?, ViewRows::Albums),
             Self::Artists => pack(browse::artists(conn, page)?, ViewRows::Artists),
