@@ -10,11 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::Bench;
+use common::{Bench, wait};
 use rove_app::{
     AlbumOrder, Change, FolderScan, PcmMut, PlayFrom, Playback, RateChange, Repeat, Rove,
     TrackOrder, Verdict, ViewKind,
 };
+use rove_types::{ItemKey, ItemKind};
 use speaker::{Speaker, hear};
 
 fn copy_of_the_music(to: &Path) -> PathBuf {
@@ -67,6 +68,64 @@ fn a_folder_is_read_and_read_again() {
             .is_err()
     );
     assert_eq!(rove.sources().unwrap().len(), 1);
+    rove.close().unwrap();
+}
+
+/// A bench with the music read, one song of it a favourite, and that song.
+fn with_a_favourite(music: &Path) -> (Bench, Arc<Rove>, ItemKey) {
+    let bench = Bench::new();
+    let rove = bench.open();
+    rove.add_music_folder(music).unwrap();
+    let source = rove.sources().unwrap()[0].id.clone();
+    let song = ItemKey::new(source, ItemKind::Track, "Night Drive/01 one.flac");
+    wait(rove.set_favourite(song.clone(), true)).unwrap();
+    (bench, rove, song)
+}
+
+#[test]
+fn a_file_that_cannot_be_read_for_a_moment_stays_a_favourite() {
+    let folder = tempfile::tempdir().unwrap();
+    let music = copy_of_the_music(folder.path());
+    let (_bench, rove, song) = with_a_favourite(&music);
+    let file = music.join("Night Drive/01 one.flac");
+    let good = std::fs::read(&file).unwrap();
+    std::fs::write(&file, b"half written").unwrap();
+    std::fs::remove_file(music.join("Night Drive/02 two.flac")).unwrap();
+    let found = rove.rescan_music_folders().unwrap();
+    assert_eq!((found.tracks, found.unreadable), (1, 1));
+    // What is really gone goes, and the album of what stays is still there.
+    assert_eq!(count(&rove, ViewKind::Tracks(TrackOrder::Title)), 2);
+    assert_eq!(count(&rove, ViewKind::Albums(AlbumOrder::Artist)), 1);
+    assert_eq!(count(&rove, ViewKind::Artists), 1);
+    assert!(rove.is_favourite(&song).unwrap());
+
+    std::fs::write(&file, good).unwrap();
+    rove.rescan_music_folders().unwrap();
+    assert!(rove.is_favourite(&song).unwrap());
+
+    std::fs::remove_file(&file).unwrap();
+    rove.rescan_music_folders().unwrap();
+    assert_eq!(count(&rove, ViewKind::Tracks(TrackOrder::Title)), 1);
+    assert_eq!(count(&rove, ViewKind::Albums(AlbumOrder::Artist)), 0);
+    rove.close().unwrap();
+}
+
+#[test]
+fn an_empty_folder_where_there_was_music_keeps_what_is_known() {
+    let folder = tempfile::tempdir().unwrap();
+    let music = copy_of_the_music(folder.path());
+    let (_bench, rove, song) = with_a_favourite(&music);
+    // What is left of a drive that is not mounted.
+    std::fs::remove_dir_all(&music).unwrap();
+    std::fs::create_dir(&music).unwrap();
+    assert!(rove.rescan_music_folders().is_err());
+    assert_eq!(count(&rove, ViewKind::Tracks(TrackOrder::Title)), 3);
+    assert!(rove.is_favourite(&song).unwrap());
+
+    // A new folder may be empty.
+    let empty = folder.path().join("empty");
+    std::fs::create_dir(&empty).unwrap();
+    assert_eq!(rove.add_music_folder(&empty).unwrap().tracks, 0);
     rove.close().unwrap();
 }
 

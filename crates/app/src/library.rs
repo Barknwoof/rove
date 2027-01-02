@@ -25,15 +25,17 @@ impl Rove {
         Ok(self.db.read(|conn| search::search(conn, text, limits))?)
     }
 
-    /// Makes the catalogue of `source` exactly these items, all or none: what is not among them is removed.
+    /// Makes the catalogue of `source` exactly these items, all or none: what is not among them is removed,
+    /// except for what is stored of the `unread` files and folders.
     pub(crate) fn replace_items(
         &self,
         source: &SourceId,
         items: Vec<Item>,
+        unread: Vec<String>,
     ) -> Result<(), RoveError> {
         let source = source.clone();
         let now = self.now_ms();
-        self.write_library(move |tx| sync::replace(tx, &source, &items, now))
+        self.write_library(move |tx| sync::replace(tx, &source, &items, &unread, now))
     }
 
     /// The time, as the database stores it.

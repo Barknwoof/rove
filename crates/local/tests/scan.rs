@@ -15,6 +15,7 @@ fn tags_become_artists_albums_and_tracks() {
     let source = SourceId::new("local1").unwrap();
     let scan = rove_local::scan(&source, &fixtures()).unwrap();
     assert_eq!(scan.unreadable, 1);
+    assert_eq!(scan.unread, ["broken.flac"]);
 
     let mut names = Vec::new();
     let mut tracks = Vec::new();

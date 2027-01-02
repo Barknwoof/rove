@@ -95,17 +95,19 @@ pub fn store(
 }
 
 /// Makes the catalogue of `source` exactly these items. It is for files, which say nothing about favourites and ratings,
-/// so those stay.
+/// so those stay. What is stored of `unread`, the paths of files and folders that could not be read, stays too.
 pub fn replace(
     tx: &WriteTx<'_>,
     source: &SourceId,
     items: &[Item],
+    unread: &[String],
     now_ms: i64,
 ) -> Result<(), DbError> {
     let generation = sync_state::start_full(tx, source, CATALOGUE)?;
     catalogue::batch(tx, source, generation, |rows| {
         rows.keep_marks();
         write_items(rows, items)?;
+        rows.keep_unread(unread)?;
         remove_unseen(rows)
     })?;
     sync_state::finish(tx, source, CATALOGUE, now_ms)

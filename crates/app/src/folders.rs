@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use rove_db::repo::catalogue;
 use rove_types::{RoveError, SourceId, StorageErrorKind};
 
 use crate::session::Rove;
@@ -25,7 +26,11 @@ pub(crate) fn root_of(config_json: &str) -> Option<PathBuf> {
 
 impl Rove {
     /// Reads a folder of music into the library, adding it as a source if it is new. Reading it again brings in
-    /// what was added and drops what was removed. It blocks for as long as that takes.
+    /// what was added and drops what was removed. Files and folders in it that cannot be read keep what is known of
+    /// them. It blocks for as long as that takes.
+    ///
+    /// A folder without any music, where there was some, is an error and keeps everything, because a drive that is not
+    /// mounted looks like that. A folder that was really emptied has to be removed from the library by the user.
     pub fn add_music_folder(&self, root: &Path) -> Result<FolderScan, RoveError> {
         let text = root.to_str().ok_or(RoveError::InvalidInput {
             what: "folder name",
@@ -94,7 +99,16 @@ impl Rove {
             .iter()
             .filter(|item| matches!(item, rove_types::Item::Track(_)))
             .count();
-        self.replace_items(id, scan.items)?;
+        if tracks == 0
+            && scan.unread.is_empty()
+            && self.db.read(|conn| catalogue::has_tracks(conn, id))?
+        {
+            return Err(RoveError::Storage {
+                kind: StorageErrorKind::Io,
+                detail: "the folder has no music any more".to_owned(),
+            });
+        }
+        self.replace_items(id, scan.items, scan.unread)?;
         tracing::info!(source = %id, tracks, unreadable = scan.unreadable, "folder read");
         Ok(FolderScan {
             tracks,

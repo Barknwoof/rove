@@ -8,7 +8,7 @@ use rove_library::pending::{self, Change};
 use rove_library::sync::{self, CATALOGUE, Synced, Wanted};
 use rove_provider::{Cursor, Provider};
 use rove_testkit::{FakeLibrary, FakeProvider, now};
-use rove_types::{ItemKind, Redacted, SourceId};
+use rove_types::{Item, ItemKey, ItemKind, Redacted, SourceId, Track};
 
 struct Bench {
     _folder: tempfile::TempDir,
@@ -217,12 +217,33 @@ fn files_read_again_leave_the_favourites() {
     let source = bench.source.clone();
     (bench.db)
         .write(move |tx| {
-            sync::replace(tx, &source, &items, 1)?;
+            sync::replace(tx, &source, &items, &[], 1)?;
             pending::set_favourite(tx, &change, false)?;
             assert!(pending::waiting(tx, &source)?.is_empty());
-            sync::replace(tx, &source, &items, 2)
+            sync::replace(tx, &source, &items, &[], 2)
         })
         .unwrap();
     let starred = (bench.db).read(|conn| marks::starred(conn, &item)).unwrap();
     assert_eq!(starred, Some(5));
+}
+
+#[test]
+fn a_folder_that_could_not_be_read_keeps_its_songs() {
+    let bench = Bench::new(0);
+    let song = |id: &str| {
+        let key = ItemKey::new(bench.source.clone(), ItemKind::Track, id);
+        Item::Track(Box::new(Track::new(key, id, "")))
+    };
+    let all = ["a/b/1", "a/2", "a b/3", "A/4", "5"].map(song);
+    let (source, unread) = (bench.source.clone(), ["a".to_owned(), "5".to_owned()]);
+    (bench.db)
+        .write(move |tx| {
+            sync::replace(tx, &source, &all, &[], 1)?;
+            sync::replace(tx, &source, &[], &unread, 2)
+        })
+        .unwrap();
+    let order = browse::TrackOrder::Title;
+    let left = bench.db.read(|conn| browse::all_tracks(conn, order));
+    let left: Vec<_> = left.unwrap().into_iter().map(|row| row.title).collect();
+    assert_eq!(left, ["5", "a/2", "a/b/1"]);
 }
