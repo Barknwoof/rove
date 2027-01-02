@@ -1,17 +1,23 @@
 //! Plays files in order, to try the engine before the app has a player: `cargo run --release -p rove-desktop
-//! --example play -- one.flac two.flac`.
+//! --example play -- one.flac two.flac`. With `--match-track` first, the device follows each track's sample rate.
 
 #![allow(clippy::print_stdout)]
 
 use std::fs::File;
 use std::path::PathBuf;
 
-use rove_audio::MediaSource;
+use rove_audio::{MediaSource, RateChange};
 use rove_engine::{Command, Engine, Event};
 use rove_output::DesktopOutput;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let mut files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let match_track = files
+        .first()
+        .is_some_and(|first| first.as_os_str() == "--match-track");
+    if match_track {
+        files.remove(0);
+    }
     if files.is_empty() {
         return Err("name one or more FLAC files".into());
     }
@@ -19,6 +25,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(Box::new(File::open(path)?))
     };
     let (engine, events) = Engine::start(Box::new(DesktopOutput::default()), Box::new(opener))?;
+    if match_track {
+        engine.send(Command::SetRateChange(RateChange::MatchTrack));
+    }
     engine.send(Command::Play {
         items: files.clone(),
         start: 0,

@@ -86,6 +86,27 @@ export component SettingsScreen inherits Page {
         }
     }
 
+    VerticalLayout {
+        spacing: Tokens.spacing-md;
+        HeadingText { text: @tr("When the sample rate changes"); }
+        ChoiceGroup {
+            label: @tr("When the sample rate changes");
+            choices: [{ label: @tr("Keep stream") }, { label: @tr("Match track") }];
+            current: Player.match-track ? 1 : 0;
+            chosen(index) => { Player.choose-match-track(index == 1); }
+            item-focused(top, height) => { root.reveal(top, height); }
+        }
+        HorizontalLayout {
+            alignment: start;
+            BodyText {
+                max-width: Tokens.size-reading;
+                text: Player.match-track
+                    ? @tr("Rove opens the sound device again at the next track's own rate, which leaves a short gap. If the device does not take that rate, the track is converted.")
+                    : @tr("The next track is converted to the rate that is playing, so there is no gap.");
+            }
+        }
+    }
+
     if App.login-storage != LoginStorage.kept: VerticalLayout {
         spacing: Tokens.spacing-md;
         HeadingText { text: @tr("Logins"); }

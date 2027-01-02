@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use rove_app::{
     DeviceInfo, Event, EventListener, FolderScan, FolderWatch, NowPlaying, OutputBackend,
-    PageAnswer, Platform, PlayFrom, PlayProblem, Playback, Rove, SecretState, Signal, SystemClock,
-    ViewId, ViewInfo, ViewKind,
+    PageAnswer, Platform, PlayFrom, PlayProblem, Playback, RateChange, Rove, SecretState, Signal,
+    SystemClock, ViewId, ViewInfo, ViewKind,
 };
 use rove_output::DesktopOutput;
 use rove_platform::Paths;
@@ -304,6 +304,21 @@ impl Core {
         let playback = Arc::clone(&self.playback);
         self.rove
             .run_blocking(move |_| playback.set_output_device(id))
+    }
+
+    pub fn rate_change(&self) -> RateChange {
+        self.playback.rate_change()
+    }
+
+    /// Takes effect at once. The future stores it.
+    pub fn set_rate_change(
+        &self,
+        rate_change: RateChange,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.playback.set_rate_change(rate_change);
+        let playback = Arc::clone(&self.playback);
+        self.rove
+            .run_blocking(move |_| playback.store_rate_change())
     }
 
     pub fn volume(&self) -> f32 {

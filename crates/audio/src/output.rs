@@ -2,6 +2,8 @@
 //!
 //! So far: shared mode. Exclusive mode is not here yet.
 
+use std::time::Duration;
+
 /// The shape of a stream of interleaved samples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PcmFormat {
@@ -47,6 +49,16 @@ pub enum SampleKind {
     Int16,
 }
 
+/// What to do when the next track has another sample rate than the device runs at.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RateChange {
+    /// The device stays as it is and the track is resampled, without a gap.
+    #[default]
+    KeepStream,
+    /// The device is opened again at the track's rate, after a short gap.
+    MatchTrack,
+}
+
 /// What the device really gave, not what was asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Granted {
@@ -61,6 +73,10 @@ pub trait OutputBackend: Send {
     fn choose(&mut self, _id: Option<&str>) {}
     /// The rate the device runs at by itself. Used when it refuses a file's rate.
     fn preferred_rate(&self) -> Option<u32>;
+    /// Whether the device runs in this format. `true` also when that is known only by trying.
+    fn takes(&self, _format: PcmFormat) -> bool {
+        true
+    }
     /// Opens the device, paused.
     fn open(
         &mut self,
@@ -74,6 +90,10 @@ pub trait OutputStream {
     fn set_running(&mut self, running: bool) -> Result<(), OutputError>;
     /// Whether the device has gone, for example unplugged.
     fn lost(&self) -> bool;
+    /// How long a sample takes from the render call to being heard.
+    fn latency(&self) -> Duration {
+        Duration::ZERO
+    }
     /// What was opened, if the backend can say.
     fn granted(&self) -> Option<Granted> {
         None

@@ -4,7 +4,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rove_app::{AlbumOrder, Change, PlayFrom, PlayProblem, Signal, TrackOrder, Verdict};
+use rove_app::{
+    AlbumOrder, Change, PlayFrom, PlayProblem, RateChange, Signal, TrackOrder, Verdict,
+};
 use slint::{ComponentHandle as _, ModelRc, Timer, TimerMode, VecModel, Weak};
 
 use super::Spawn;
@@ -64,6 +66,7 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Timer {
 
     player.set_volume(core.volume());
     devices(window, core, spawn);
+    rate_change(window, core, spawn);
     rescan(window, core, spawn);
 
     let timer = Timer::default();
@@ -177,6 +180,29 @@ fn devices(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
         player.set_devices(ModelRc::new(VecModel::from(choices)));
         player.set_device_current(i32::try_from(current).unwrap_or(0));
     }));
+}
+
+/// Connects the choice of what happens when the sample rate changes.
+fn rate_change(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
+    let player = window.global::<Player>();
+    player.set_match_track(core.rate_change() == RateChange::MatchTrack);
+    let weak = window.as_weak();
+    let shared = Rc::clone(core);
+    player.on_choose_match_track(move |matched| {
+        if let Some(window) = weak.upgrade() {
+            window.global::<Player>().set_match_track(matched);
+        }
+        let stored = shared.set_rate_change(if matched {
+            RateChange::MatchTrack
+        } else {
+            RateChange::KeepStream
+        });
+        spawn(Box::pin(async move {
+            if let Err(error) = stored.await {
+                tracing::error!(%error, "what to do when the sample rate changes was not stored");
+            }
+        }));
+    });
 }
 
 async fn watch(core: &Core) {

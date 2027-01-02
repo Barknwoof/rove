@@ -307,8 +307,9 @@ fn every_accent_can_be_chosen_under_its_own_name() {
     let tokens = window.global::<Tokens>();
     let accents: Vec<_> = tokens.get_accents().iter().collect();
     let choices = with_role(&window, AccessibleRole::RadioButton);
-    // The three themes come first, and the two sound devices of the tests come last.
-    assert_eq!(choices.len(), 3 + accents.len() + 2);
+    // The three themes come first, then the accents, the two sound devices of the tests and the two
+    // ways to change the sample rate.
+    assert_eq!(choices.len(), 3 + accents.len() + 2 + 2);
     let stored: Vec<_> = ACCENTS.iter().map(|accent| format!("{accent:?}")).collect();
     let shown: Vec<_> = accents.iter().map(|accent| format!("{accent:?}")).collect();
     assert_eq!(stored, shown);

@@ -24,6 +24,8 @@ export global Player {
     // The sound devices, the system's default first.
     in property <[Choice]> devices;
     in property <int> device-current;
+    // Whether the device is opened again for a track at another sample rate, instead of resampling the track.
+    in property <bool> match-track;
 
     // A track is loaded, playing or paused.
     in property <bool> active;
@@ -49,6 +51,7 @@ export global Player {
 
     callback add-folder();
     callback choose-device(index: int);
+    callback choose-match-track(matched: bool);
     // A row of the list of songs or of albums was chosen.
     callback play-song(row: int);
     callback play-album(row: int);

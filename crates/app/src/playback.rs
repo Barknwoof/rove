@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use rove_audio::{
-    Change, Evidence, MediaSource, OutputBackend, OutputError, SampleKind, SignalPath,
+    Change, Evidence, MediaSource, OutputBackend, OutputError, RateChange, SampleKind, SignalPath,
 };
 use rove_db::repo::browse::{self, AlbumOrder, Page, TrackOrder, TrackRow};
 use rove_db::repo::queue::{self, Place, QueueEntry};
@@ -39,6 +39,10 @@ struct PlayItem {
 
 /// The key of the chosen device among the stored settings.
 const DEVICE: &str = "output.device";
+/// The key of what to do when the sample rate changes. Nothing is stored until the user chooses.
+const RATE_CHANGE: &str = "output.rate_change";
+const KEEP_STREAM: &str = "keep_stream";
+const MATCH_TRACK: &str = "match_track";
 
 /// What is playing, from the file to the device.
 #[derive(Clone, Debug, PartialEq)]
@@ -92,6 +96,7 @@ pub struct Playback {
     saved: Mutex<Option<Place>>,
     /// Linear amplitude, as last asked for. Stored with the place, not at each step of a slider.
     volume: Mutex<f32>,
+    rate_change: Arc<Mutex<RateChange>>,
 }
 
 impl Playback {
@@ -142,11 +147,19 @@ impl Playback {
             engine,
             state,
             saved: Mutex::default(),
+            rate_change: Arc::default(),
         };
         if let Some(device) = playback.output_device()? {
             playback.send(Command::SetDevice(Some(device)));
         }
         playback.send(Command::SetVolume(playback.volume()));
+        let stored = playback
+            .rove
+            .db
+            .read(|conn| settings::get(conn, RATE_CHANGE))?;
+        if stored.as_deref() == Some(MATCH_TRACK) {
+            playback.set_rate_change(RateChange::MatchTrack);
+        }
         Ok(playback)
     }
 
@@ -163,6 +176,30 @@ impl Playback {
         self.rove
             .db
             .write(move |tx| settings::set(tx, DEVICE, &stored))?;
+        Ok(())
+    }
+
+    pub fn rate_change(&self) -> RateChange {
+        *lock(&self.rate_change)
+    }
+
+    /// What to do from now on when the sample rate changes. Does not block;
+    /// [`store_rate_change`](Self::store_rate_change) keeps it for the next run.
+    pub fn set_rate_change(&self, rate_change: RateChange) {
+        *lock(&self.rate_change) = rate_change;
+        self.send(Command::SetRateChange(rate_change));
+    }
+
+    pub fn store_rate_change(&self) -> Result<(), RoveError> {
+        let chosen = Arc::clone(&self.rate_change);
+        // Read when it is written, so that the newest choice is stored whatever the order of the calls.
+        self.rove.db.write(move |tx| {
+            let value = match *lock(&chosen) {
+                RateChange::KeepStream => KEEP_STREAM,
+                RateChange::MatchTrack => MATCH_TRACK,
+            };
+            settings::set(tx, RATE_CHANGE, value)
+        })?;
         Ok(())
     }
 

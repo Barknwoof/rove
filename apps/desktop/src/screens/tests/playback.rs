@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use rove_app::PcmMut;
+use rove_app::{PcmMut, RateChange};
 
 use super::*;
 use crate::ui::{Catalogue, FolderState, Player, SignalVerdict};
@@ -134,4 +134,24 @@ fn a_sound_device_can_be_chosen_in_the_settings() {
     drop(window);
     let window = open_in(&folder);
     assert_eq!(window.global::<Player>().get_device_current(), 1);
+}
+
+#[test]
+fn match_track_can_be_chosen_in_the_settings_and_is_kept() {
+    let folder = Rc::new(tempfile::tempdir().unwrap());
+    let window = open_in(&folder);
+    window.global::<Sections>().set_current(Section::Settings);
+    settle();
+    assert!(!window.global::<Player>().get_match_track());
+    press_button(&window, "Match track");
+    assert!(window.global::<Player>().get_match_track());
+    drop(window);
+
+    let window = open_in(&folder);
+    assert!(window.global::<Player>().get_match_track());
+    assert_eq!(window.core().rate_change(), RateChange::MatchTrack);
+    window.global::<Sections>().set_current(Section::Settings);
+    settle();
+    press_button(&window, "Keep stream");
+    assert_eq!(window.core().rate_change(), RateChange::KeepStream);
 }

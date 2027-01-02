@@ -3,10 +3,11 @@
 //! A device that does not take a file's sample rate refuses it here, and the player then resamples.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{DeviceId, ErrorKind, SampleFormat, SupportedStreamConfig};
+use cpal::{DeviceId, ErrorKind, OutputCallbackInfo, SampleFormat, SupportedStreamConfig};
 use rove_audio::{
     DeviceInfo, Dither, Granted, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut,
     Render, SampleKind,
@@ -55,7 +56,22 @@ impl DesktopOutput {
 struct Stream {
     stream: cpal::Stream,
     lost: Arc<AtomicBool>,
+    latency: Latency,
     granted: Granted,
+}
+
+/// How long the samples of the last callback wait before they are heard, in microseconds.
+#[derive(Clone, Default)]
+struct Latency(Arc<AtomicU64>);
+
+impl Latency {
+    /// Called on the real-time thread.
+    fn note(&self, info: &OutputCallbackInfo) {
+        let time = info.timestamp();
+        let wait = time.playback.duration_since(time.callback).as_micros();
+        self.0
+            .store(u64::try_from(wait).unwrap_or(u64::MAX), Ordering::Relaxed);
+    }
 }
 
 impl OutputStream for Stream {
@@ -70,6 +86,10 @@ impl OutputStream for Stream {
 
     fn lost(&self) -> bool {
         self.lost.load(Ordering::Relaxed)
+    }
+
+    fn latency(&self) -> Duration {
+        Duration::from_micros(self.latency.0.load(Ordering::Relaxed))
     }
 
     fn granted(&self) -> Option<Granted> {
@@ -93,6 +113,24 @@ fn config(device: &cpal::Device, format: PcmFormat) -> Option<SupportedStreamCon
         .min_by_key(|config| rank(config.sample_format()))
 }
 
+/// The same, with whether mono has to go to both channels of a device without a mono mode.
+fn config_or_spread(
+    device: &cpal::Device,
+    format: PcmFormat,
+) -> Option<(SupportedStreamConfig, bool)> {
+    if let Some(found) = config(device, format) {
+        return Some((found, false));
+    }
+    let stereo = PcmFormat {
+        channels: 2,
+        ..format
+    };
+    (format.channels == 1)
+        .then(|| config(device, stereo))
+        .flatten()
+        .map(|found| (found, true))
+}
+
 impl OutputBackend for DesktopOutput {
     fn choose(&mut self, id: Option<&str>) {
         self.chosen = id.map(str::to_owned);
@@ -103,27 +141,24 @@ impl OutputBackend for DesktopOutput {
         Some(device.default_output_config().ok()?.sample_rate())
     }
 
+    fn takes(&self, format: PcmFormat) -> bool {
+        let Some(device) = self.device() else {
+            return true;
+        };
+        // A device that Rove holds alone cannot be asked while it plays.
+        device.supported_output_configs().is_err() || config_or_spread(&device, format).is_some()
+    }
+
     fn open(
         &mut self,
         want: PcmFormat,
         mut render: Box<dyn Render>,
     ) -> Result<Box<dyn OutputStream>, OutputError> {
         let device = self.device().ok_or(OutputError::NoDevice)?;
-        // A device without a mono mode gets the one channel on both of its two.
-        let (supported, spread) = match config(&device, want) {
-            Some(found) => (found, false),
-            None if want.channels == 1 => {
-                let stereo = PcmFormat {
-                    channels: 2,
-                    ..want
-                };
-                (
-                    config(&device, stereo).ok_or(OutputError::Unsupported)?,
-                    true,
-                )
-            }
-            None => return Err(OutputError::Unsupported),
-        };
+        let (supported, spread) =
+            config_or_spread(&device, want).ok_or(OutputError::Unsupported)?;
+        let latency = Latency::default();
+        let noted = latency.clone();
         let lost = Arc::new(AtomicBool::new(false));
         let gone = Arc::clone(&lost);
         let on_error = move |error: cpal::Error| {
@@ -138,7 +173,8 @@ impl OutputBackend for DesktopOutput {
         let built = match supported.sample_format() {
             SampleFormat::F32 => device.build_output_stream(
                 shape,
-                move |out: &mut [f32], _| {
+                move |out: &mut [f32], info| {
+                    noted.note(info);
                     if spread {
                         let frames = out.len() / 2;
                         render.render(PcmMut::F32(&mut out[..frames]));
@@ -152,7 +188,8 @@ impl OutputBackend for DesktopOutput {
             ),
             SampleFormat::I32 => device.build_output_stream(
                 shape,
-                move |out: &mut [i32], _| {
+                move |out: &mut [i32], info| {
+                    noted.note(info);
                     if spread {
                         let frames = out.len() / 2;
                         render.render(PcmMut::I32(&mut out[..frames]));
@@ -168,7 +205,8 @@ impl OutputBackend for DesktopOutput {
                 shape,
                 {
                     let mut dither = Dither::default();
-                    move |out: &mut [i16], _| {
+                    move |out: &mut [i16], info| {
+                        noted.note(info);
                         let mut scratch = [0; SCRATCH];
                         let channels = usize::from(want.channels);
                         let step = SCRATCH / channels * channels * if spread { 2 } else { 1 };
@@ -205,6 +243,7 @@ impl OutputBackend for DesktopOutput {
         Ok(Box::new(Stream {
             stream,
             lost,
+            latency,
             granted,
         }))
     }
