@@ -175,22 +175,57 @@ fn read_playlist(row: &Row<'_>) -> Result<PlaylistRow, rusqlite::Error> {
 }
 
 /// By name.
-pub fn list(conn: &Connection, page: Page) -> Result<Rows<PlaylistRow>, DbError> {
+fn sorted(conn: &Connection) -> Result<Vec<PlaylistRow>, DbError> {
     // Names are sorted as titles are, which SQLite cannot do by itself. There are few playlists.
     let mut query = conn.prepare_cached(PLAYLIST)?;
     let mut rows: Vec<_> = query
         .query_map([], read_playlist)?
         .collect::<Result<_, _>>()?;
     rows.sort_by_cached_key(|row: &PlaylistRow| (sort_text(None, &row.name), row.id));
+    Ok(rows)
+}
+
+/// Those of a source that this account may change, by name.
+pub fn editable(conn: &Connection, source: &SourceId) -> Result<Vec<PlaylistRow>, DbError> {
+    let mut rows = sorted(conn)?;
+    rows.retain(|row| row.editable && row.key.source == *source);
+    Ok(rows)
+}
+
+/// By name.
+pub fn list(conn: &Connection, page: Page) -> Result<Rows<PlaylistRow>, DbError> {
+    let rows = sorted(conn)?;
     let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
     let skipped = rows.into_iter().skip(page.offset as usize);
     let rows = skipped.take(page.limit.min(MAX_PAGE) as usize).collect();
     Ok(Rows { rows, total })
 }
 
+/// Gives a playlist another name. It does nothing if the playlist is gone.
+pub fn rename(tx: &WriteTx<'_>, id: i64, name: &str) -> Result<(), DbError> {
+    tx.prepare_cached("UPDATE playlist SET name = ?2 WHERE id = ?1")?
+        .execute(params![id, name])?;
+    revision::bump(tx, &[ItemKind::Playlist].into())
+}
+
+pub fn remove(tx: &WriteTx<'_>, id: i64) -> Result<(), DbError> {
+    tx.prepare_cached("DELETE FROM playlist WHERE id = ?1")?
+        .execute([id])?;
+    revision::bump(tx, &[ItemKind::Playlist].into())
+}
+
 pub fn get(conn: &Connection, id: i64) -> Result<Option<PlaylistRow>, DbError> {
     let mut query = conn.prepare_cached(&format!("{PLAYLIST} WHERE p.id = ?1"))?;
     Ok(query.query_row([id], read_playlist).optional()?)
+}
+
+pub fn id_of(conn: &Connection, key: &ItemKey) -> Result<Option<i64>, DbError> {
+    let mut query = conn.prepare_cached(
+        "SELECT p.id FROM playlist p JOIN source s ON s.id = p.source_id
+         WHERE s.uid = ?1 AND p.remote_id = ?2",
+    )?;
+    let found = query.query_row([key.source.as_str(), &*key.remote_id], |row| row.get(0));
+    Ok(found.optional()?)
 }
 
 /// The tracks of a playlist in its order, with repeats and without those that are not in the library.

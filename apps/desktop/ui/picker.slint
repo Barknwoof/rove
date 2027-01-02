@@ -1,0 +1,32 @@
+import { RowData } from "components/row-list.slint";
+
+// Choosing the playlist that a song is added to. The program fills it (src/screens/picker.rs).
+
+export enum PickerState {
+    loading, choosing,
+    // The server is being told.
+    adding,
+    // The playlists could not be read, or the song could not be added.
+    failed,
+    // The song is from a folder, which has no playlists.
+    impossible
+}
+
+export global Picker {
+    in-out property <bool> open;
+    in property <PickerState> state;
+    // The title of the song.
+    in property <string> song;
+    // Part of a name to look for, or the name of a new playlist.
+    in-out property <string> text;
+    in property <[RowData]> rows;
+    // The playlist that got the song a moment ago, or empty.
+    in property <string> added-to;
+
+    // Opens it for the song with this `key`.
+    callback pick(key: string, title: string);
+    callback look();
+    callback choose(row: int);
+    // Makes a playlist named `text` with the song in it.
+    callback make();
+}

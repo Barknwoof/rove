@@ -14,9 +14,9 @@ use std::time::Duration;
 
 use rove_app::{
     DeviceInfo, Event, EventListener, FolderScan, FolderWatch, NewServer, NowPlaying, OpId,
-    OutputBackend, PageAnswer, Platform, PlayFrom, PlayProblem, Playback, RateChange, Repeat, Rove,
-    SearchLimits, SearchResults, SecretState, ServerInfo, Signal, Synced, SystemClock, ViewId,
-    ViewInfo, ViewKind, Wanted,
+    OutputBackend, PageAnswer, Platform, PlayFrom, PlayProblem, Playback, PlaylistRow, RateChange,
+    Repeat, Rove, SearchLimits, SearchResults, SecretState, ServerInfo, Signal, Synced,
+    SystemClock, ViewId, ViewInfo, ViewKind, Wanted,
 };
 use rove_output::DesktopOutput;
 use rove_platform::Paths;
@@ -361,6 +361,32 @@ impl Core {
         item: ItemKey,
     ) -> impl Future<Output = Result<bool, RoveError>> + 'static {
         self.rove.run_blocking(move |rove| rove.is_favourite(&item))
+    }
+
+    /// `None` if the source has no playlists.
+    pub fn playlists_for(
+        &self,
+        source: SourceId,
+    ) -> impl Future<Output = Result<Option<Vec<PlaylistRow>>, RoveError>> + 'static {
+        self.rove
+            .run_blocking(move |rove| rove.playlists_for(&source))
+    }
+
+    pub fn create_playlist(
+        &self,
+        name: String,
+        track: ItemKey,
+    ) -> impl Future<Output = Result<i64, RoveError>> + 'static {
+        let source = track.source.clone();
+        self.rove.create_playlist(source, name, vec![track])
+    }
+
+    pub fn add_to_playlist(
+        &self,
+        id: i64,
+        track: ItemKey,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove.add_to_playlist(id, vec![track])
     }
 
     pub fn lyrics(

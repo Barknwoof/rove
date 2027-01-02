@@ -13,6 +13,8 @@ import { AboutScreen, AppInfo } from "screens/about.slint";
 import { LibraryScreen } from "screens/library.slint";
 import { LyricsScreen } from "screens/lyrics.slint";
 import { Lyrics, LyricsState } from "lyrics.slint";
+import { Picker, PickerState } from "picker.slint";
+import { PickerScreen } from "screens/picker.slint";
 import { SearchScreen } from "screens/search.slint";
 import { Finder } from "search.slint";
 import { ProblemScreen } from "screens/problem.slint";
@@ -20,7 +22,7 @@ import { ServersScreen } from "screens/servers.slint";
 import { SettingsScreen } from "screens/settings.slint";
 
 export {
-    App, AppInfo, Appearance, Catalogue, Choice, Finder, FolderState, LoginStorage, Lyrics, LyricsState, Player, PlayTrouble, SignalVerdict, Problem, RowData, Rows, Section, Sections, ServerData, Servers, ServerState, ServerTrouble, Stage, ThemeChoice, Tokens
+    App, AppInfo, Appearance, Catalogue, Choice, Finder, FolderState, LoginStorage, Lyrics, LyricsState, Picker, PickerState, Player, PlayTrouble, SignalVerdict, Problem, RowData, Rows, Section, Sections, ServerData, Servers, ServerState, ServerTrouble, Stage, ThemeChoice, Tokens
 }
 
 export component MainWindow inherits Window {
@@ -34,8 +36,10 @@ export component MainWindow inherits Window {
 
     private property <Section> section: Sections.current;
     private property <bool> lyrics: Lyrics.open && Player.active && App.stage == Stage.ready;
+    private property <bool> covered: root.lyrics || Picker.open;
     changed section => {
         Lyrics.open = false;
+        Picker.open = false;
         Catalogue.show(root.section);
     }
 
@@ -49,8 +53,8 @@ export component MainWindow inherits Window {
                 clip: true;
                 horizontal-stretch: 1;
                 if App.stage == Stage.ready: Rectangle {
-                    // Not taken away, so that it is as it was once the lyrics are closed.
-                    visible: !root.lyrics;
+                    // Not taken away, so that it is as it was once what covers it is closed.
+                    visible: !root.covered;
                     for info in Sections.all: Rectangle {
                         if info.section == Sections.current && info.empty-title != "" && !(info.section == Section.search && Catalogue.has-music): LibraryScreen { info: info; width: 100%; height: 100%; }
                     }
@@ -58,8 +62,9 @@ export component MainWindow inherits Window {
                     if Sections.current == Section.servers: ServersScreen { width: 100%; height: 100%; }
                     if Sections.current == Section.settings: SettingsScreen { width: 100%; height: 100%; }
                 }
-                if Sections.current == Section.about: AboutScreen { visible: !root.lyrics; width: 100%; height: 100%; }
-                if root.lyrics: LyricsScreen { width: 100%; height: 100%; }
+                if Sections.current == Section.about: AboutScreen { visible: !root.covered; width: 100%; height: 100%; }
+                if root.lyrics && !Picker.open: LyricsScreen { width: 100%; height: 100%; }
+                if Picker.open: PickerScreen { width: 100%; height: 100%; }
             }
         }
         PlayerBar { narrow: root.width < 900px; }
