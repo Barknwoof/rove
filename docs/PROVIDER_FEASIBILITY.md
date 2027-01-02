@@ -10,7 +10,7 @@ Checked 2026-12-29; streaming providers checked again 2027-01-02. **[P]** read a
 | Local files | n/a | Yes | **Core. Phase 2** |
 | Jellyfin | Yes, open source server | Yes | **Best second provider. Phase 6.** Use only the sign-in methods left in 12.0 (September 2026), which turned the legacy ones off |
 | Plex | Yes, documented | Likely; terms not read | Only if asked for. Read the terms first |
-| Apple Music | Yes | iOS and macOS through MusicKit. Android SDK reported to play newer songs silently. Windows and Linux only through the web beta in a browser view, which Apple has not confirmed as allowed | Recommended second, with the iOS app; not decided yet. Needs the paid Apple developer membership (99 USD a year) |
+| Apple Music | Yes | iOS and macOS through MusicKit. Android SDK reported to play newer songs silently. Windows and Linux only through the web beta in a browser view, which Apple has not confirmed as allowed | After Jellyfin, with the iOS app. Needs the paid Apple developer membership (99 USD a year) |
 | Spotify | Yes, tightly limited | Only through Spotify's own SDK, app or Soloist player | No integration. Plain links, or import of a playlist file the user exported |
 | TIDAL | Yes | Official Player module, 30 s previews | No. Full playback is not open to other apps |
 | YouTube Music | No official music API found | Policy bars audio-only, background and cached playback through the API | Not in core. Unofficial route would be an isolated experiment |
@@ -20,6 +20,8 @@ Checked 2026-12-29; streaming providers checked again 2027-01-02. **[P]** read a
 | Qobuz | No open sign-up found | No | No. Official developer page could not be read |
 | Amazon Music | Closed beta for approved developers | No | No |
 | Jamendo | Yes, free for non-commercial apps | Yes, no offline access | Possible extra, low value |
+
+**Decided 2027-01-02 by the project owner:** Navidrome, then Jellyfin, then Apple Music with the iOS app. YouTube Music and Spotify are skipped for now, links included.
 
 No streaming provider belongs in the first release. None may bypass DRM or use another app's client identity, which rules out copying the approach in Sonora's Spotify, Deezer, Tidal and Apple crates.
 
