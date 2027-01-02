@@ -5,7 +5,7 @@
 mod common;
 
 use std::collections::HashMap;
-use std::io::Cursor;
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -368,4 +368,22 @@ fn pausing_while_a_track_is_fetched_keeps_it_silent() {
     bench.player.handle(Command::Resume);
     bench.until_event(Event::Ended);
     assert!(bench.device.played() == decoded(WHOLE));
+}
+
+/// Some formats read while they look for a place, so an old fault must not meet them there.
+#[test]
+fn a_seek_after_a_short_outage_asks_the_server_again() {
+    let bench = Bench::new();
+    bench.set(|state| state.limit = Some(1_000_000));
+    let track = Track(bench.server.clone(), LONG);
+    let mut source = RemoteSource::start(Arc::new(track), bench.server.1.handle());
+    assert!(source.read_to_end(&mut Vec::new()).is_err());
+    bench.set(|state| {
+        state.limit = None;
+        state.delay = Duration::from_millis(50);
+    });
+    source.seek(SeekFrom::Start(6_000_000)).unwrap();
+    let mut read = [0; 1000];
+    source.read_exact(&mut read).unwrap();
+    assert!(read == long()[6_000_000..6_001_000]);
 }

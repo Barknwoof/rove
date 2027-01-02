@@ -258,6 +258,8 @@ impl Seek for RemoteSource {
             state.window.clear();
             state.start = to.saturating_sub(LEAD);
             state.jumped = true;
+            // The new place is asked for at once, and that tells anew.
+            state.trouble = None;
         }
         state.read = to;
         drop(state);

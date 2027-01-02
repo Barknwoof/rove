@@ -97,6 +97,17 @@ impl OutputStream for Stream {
     }
 }
 
+/// Whether the stream plays nothing more after this error. On Windows cpal gives up after nearly every one.
+fn ends_stream(error: ErrorKind, windows: bool) -> bool {
+    match error {
+        ErrorKind::DeviceNotAvailable
+        | ErrorKind::StreamInvalidated
+        | ErrorKind::HostUnavailable => true,
+        ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied => false,
+        _ => windows,
+    }
+}
+
 /// The best sample type the device offers for this rate and channel count.
 fn config(device: &cpal::Device, format: PcmFormat) -> Option<SupportedStreamConfig> {
     let rank = |sample: SampleFormat| match sample {
@@ -155,17 +166,19 @@ impl OutputBackend for DesktopOutput {
         mut render: Box<dyn Render>,
     ) -> Result<Box<dyn OutputStream>, OutputError> {
         let device = self.device().ok_or(OutputError::NoDevice)?;
-        let (supported, spread) =
-            config_or_spread(&device, want).ok_or(OutputError::Unsupported)?;
+        let (supported, spread) = config_or_spread(&device, want).ok_or_else(|| {
+            // A device that does not even say what it takes is no fault of the track.
+            match device.supported_output_configs() {
+                Ok(_) => OutputError::Unsupported,
+                Err(_) => OutputError::Failed,
+            }
+        })?;
         let latency = Latency::default();
         let noted = latency.clone();
         let lost = Arc::new(AtomicBool::new(false));
         let gone = Arc::clone(&lost);
         let on_error = move |error: cpal::Error| {
-            if matches!(
-                error.kind(),
-                ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated
-            ) {
+            if ends_stream(error.kind(), cfg!(windows)) {
                 gone.store(true, Ordering::Relaxed);
             }
         };
@@ -260,12 +273,23 @@ fn spread_mono<S: Copy>(out: &mut [S]) {
 
 #[cfg(test)]
 mod tests {
-    use super::spread_mono;
+    use super::{ErrorKind, ends_stream, spread_mono};
 
     #[test]
     fn mono_is_spread_over_both_channels() {
         let mut out = [1, 2, 3, 0, 0, 0];
         spread_mono(&mut out);
         assert_eq!(out, [1, 1, 2, 2, 3, 3]);
+    }
+
+    #[test]
+    fn a_stream_that_has_stopped_is_told_from_one_that_stuttered() {
+        for windows in [false, true] {
+            assert!(ends_stream(ErrorKind::DeviceNotAvailable, windows));
+            assert!(ends_stream(ErrorKind::HostUnavailable, windows));
+            assert!(!ends_stream(ErrorKind::Xrun, windows));
+            assert!(!ends_stream(ErrorKind::DeviceChanged, windows));
+            assert_eq!(ends_stream(ErrorKind::BackendError, windows), windows);
+        }
     }
 }
