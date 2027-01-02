@@ -181,7 +181,7 @@ fn a_song_becomes_a_favourite_and_stops_being_one() {
 }
 
 #[test]
-fn a_search_finds_albums_and_songs_and_plays_them() {
+fn a_search_plays_songs_and_opens_albums_and_artists() {
     let server = Server::start(&["joined/first.flac", "joined/second.flac"]);
     let window = open();
     add(&window, &server.url);
@@ -206,7 +206,7 @@ fn a_search_finds_albums_and_songs_and_plays_them() {
     assert!(has_label(&window, "Nothing found for “nobody”."));
 
     look("night");
-    finder.invoke_play(2);
+    finder.invoke_choose(2);
     settle();
     let title = finder.get_rows().row_data(2).unwrap().title;
     let start = Instant::now();
@@ -219,6 +219,23 @@ fn a_search_finds_albums_and_songs_and_plays_them() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(look("").is_empty());
+
+    assert_eq!(look("mara")[..2], ["Mara Voss", "Night Drive"]);
+    assert!(has_label(&window, "Mara Voss, artist"));
+    let catalogue = window.global::<Catalogue>();
+    finder.invoke_choose(0);
+    settle();
+    assert!(has_label(&window, "Back to Artists"));
+    assert_eq!(catalogue.get_inside_title(), "Mara Voss");
+    assert!(has_label(&window, "1 album"));
+    window.global::<Sections>().set_current(Section::Search);
+    settle();
+    finder.invoke_choose(1);
+    settle();
+    assert!(has_label(&window, "Back to Albums"));
+    assert!(has_label(&window, "Mara Voss · 2 songs"));
+    click(&window, "Back to Albums");
+    assert_eq!(catalogue.get_depth(), 0);
 }
 
 #[test]

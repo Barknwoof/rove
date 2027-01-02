@@ -279,10 +279,11 @@ pub(super) fn playlist(row: PlaylistRow) -> Row {
     }
 }
 
-fn artist(row: ArtistRow) -> Row {
+pub(super) fn artist(row: ArtistRow) -> Row {
     let data = RowData {
         loaded: true,
         title: row.name.into(),
+        is_artist: true,
         ..RowData::default()
     };
     // The list of artists shows none.

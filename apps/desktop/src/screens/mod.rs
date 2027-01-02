@@ -146,8 +146,8 @@ impl Screens {
         let player = player::connect(&window, &core, &covers, self.spawn);
         self.state.replace(State::Ready {
             core: Rc::clone(&core),
+            _search: Search::connect(&window, &core, &covers, &library, self.spawn),
             _library: library,
-            _search: Search::connect(&window, &core, &covers, self.spawn),
             _picker: PlaylistPicker::connect(&window, &core, &covers, self.spawn),
             _servers: servers,
             _player: player,

@@ -4,9 +4,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use rove_app::{PlayFrom, SearchLimits};
-use slint::{ComponentHandle as _, ModelNotify, ModelRc};
+use slint::{ComponentHandle as _, Model as _, ModelNotify, ModelRc};
 
 use super::covers::Covers;
+use super::library::{Library, What};
 use super::rows::FoundRows;
 use super::{Spawn, player, rows};
 use crate::core::Core;
@@ -15,8 +16,7 @@ use crate::ui::{Finder, MainWindow};
 const LIMITS: SearchLimits = SearchLimits {
     tracks: 200,
     albums: 8,
-    // Their songs are found by their name.
-    artists: 0,
+    artists: 5,
 };
 
 pub struct Search {
@@ -25,8 +25,10 @@ pub struct Search {
     covers: Rc<Covers>,
     spawn: Spawn,
     shown: RefCell<Option<Rc<FoundRows>>>,
-    /// The ids of the albums and of the songs, in the order of the rows.
-    found: RefCell<(Vec<i64>, Vec<i64>)>,
+    /// What the rows before the songs open.
+    places: RefCell<Vec<What>>,
+    songs: RefCell<Vec<i64>>,
+    library: Rc<Library>,
     /// One search runs at a time. What was typed meanwhile is looked for next.
     busy: Cell<bool>,
     again: Cell<bool>,
@@ -38,6 +40,7 @@ impl Search {
         window: &MainWindow,
         core: &Rc<Core>,
         covers: &Rc<Covers>,
+        library: &Rc<Library>,
         spawn: Spawn,
     ) -> Rc<Self> {
         let search = Rc::new_cyclic(|me| Self {
@@ -46,7 +49,9 @@ impl Search {
             covers: Rc::clone(covers),
             spawn,
             shown: RefCell::default(),
-            found: RefCell::default(),
+            places: RefCell::default(),
+            songs: RefCell::default(),
+            library: Rc::clone(library),
             busy: Cell::new(false),
             again: Cell::new(false),
             me: me.clone(),
@@ -68,9 +73,9 @@ impl Search {
             }
         });
         let me = search.me.clone();
-        finder.on_play(move |row| {
+        finder.on_choose(move |row| {
             if let (Some(search), Ok(row)) = (me.upgrade(), usize::try_from(row)) {
-                search.play(row);
+                search.choose(row);
             }
         });
         search
@@ -103,14 +108,16 @@ impl Search {
                 finder.set_failed(found.is_err());
                 match found {
                     Ok(found) => {
-                        *me.found.borrow_mut() = (
-                            found.albums.iter().map(|album| album.id).collect(),
-                            found.tracks.iter().map(|track| track.id).collect(),
-                        );
+                        let artists = found.artists.iter().map(|one| What::Artist(one.id));
+                        let albums = found.albums.iter().map(|one| What::Album(one.id));
+                        me.places.replace(artists.chain(albums).collect());
+                        me.songs
+                            .replace(found.tracks.iter().map(|one| one.id).collect());
+                        let artists = found.artists.into_iter().map(rows::artist);
                         let albums = found.albums.into_iter().map(rows::album);
                         let songs = found.tracks.into_iter().map(rows::track);
                         let rows = Rc::new(FoundRows {
-                            rows: albums.chain(songs).collect(),
+                            rows: artists.chain(albums).chain(songs).collect(),
                             covers: Rc::clone(&me.covers),
                             notify: ModelNotify::default(),
                         });
@@ -127,16 +134,16 @@ impl Search {
         }));
     }
 
-    fn play(&self, row: usize) {
-        let from = {
-            let (albums, tracks) = &*self.found.borrow();
-            match albums.get(row) {
-                Some(id) => PlayFrom::Album { id: *id, row: 0 },
-                None => PlayFrom::Found {
-                    tracks: tracks.clone(),
-                    row: u32::try_from(row - albums.len()).unwrap_or(0),
-                },
-            }
+    fn choose(&self, row: usize) {
+        let places = self.places.borrow();
+        if let Some(what) = places.get(row) {
+            let data = (self.shown.borrow().as_ref()).and_then(|rows| rows.row_data(row));
+            self.library.visit(*what, data.unwrap_or_default());
+            return;
+        }
+        let from = PlayFrom::Found {
+            tracks: self.songs.borrow().clone(),
+            row: u32::try_from(row - places.len()).unwrap_or(0),
         };
         player::play(&self.core, self.spawn, from);
     }
