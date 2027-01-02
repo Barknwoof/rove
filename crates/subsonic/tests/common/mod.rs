@@ -68,11 +68,99 @@ pub struct Seen {
     pub range: Option<u64>,
 }
 
-/// What the account changed: the star and the rating of each item.
+/// What the account changed: the star and the rating of each item, and the playlists.
 #[derive(Default)]
 struct Marks {
     stars: HashMap<String, bool>,
     ratings: HashMap<String, u8>,
+    playlists: Vec<Playlist>,
+    last: usize,
+}
+
+struct Playlist {
+    id: String,
+    name: String,
+    songs: Vec<String>,
+}
+
+impl Marks {
+    /// `None` is the error for something that is not there.
+    fn playlist(&mut self, kind: &Kind, seen: &Seen) -> Option<Value> {
+        let all = |name: &str| {
+            let pairs = seen.pairs.iter().filter(|(known, _)| known == name);
+            pairs.map(|(_, value)| value.clone()).collect::<Vec<_>>()
+        };
+        let one = |name: &str| all(name).pop();
+        let id = one("playlistId").or(one("id"));
+        let at = id.map(|id| self.playlists.iter().position(|list| list.id == id));
+        let header = |list: &Playlist| {
+            json!({"id": list.id, "name": list.name, "owner": USER, "public": false,
+                "songCount": list.songs.len(), "changed": "2027-01-02T09:00:00Z"})
+        };
+        match (seen.endpoint.as_str(), at) {
+            ("getPlaylists", _) => {
+                let mut list: Vec<_> = self.playlists.iter().map(header).collect();
+                list.push(
+                    json!({"id": "pl-other", "name": "Theirs", "owner": "bo", "songCount": "1",
+                    "comment": "", "coverArt": "al-al1", "changed": "2027-01-02T09:00:00Z"}),
+                );
+                list.push(
+                    json!({"id": "pl-smart", "name": "Smart", "owner": USER, "readonly": true}),
+                );
+                Some(json!({"playlists": {"playlist": list}}))
+            }
+            ("getPlaylist", Some(Some(at))) => {
+                let mut list = header(&self.playlists[at]);
+                let songs = self.playlists[at].songs.iter().map(|id| {
+                    let mut songs = songs().into_iter();
+                    songs.find(|song| song["id"] == *id.as_str()).unwrap()
+                });
+                list["entry"] = songs.collect();
+                Some(json!({"playlist": list}))
+            }
+            ("createPlaylist", None) => {
+                self.last += 1;
+                let list = Playlist {
+                    id: format!("pl{}", self.last),
+                    name: one("name")?,
+                    songs: all("songId"),
+                };
+                let answer = header(&list);
+                self.playlists.push(list);
+                Some(if kind.open {
+                    json!({"playlist": answer})
+                } else {
+                    json!({})
+                })
+            }
+            ("createPlaylist", Some(Some(at))) => {
+                let songs = all("songId");
+                if !songs.is_empty() {
+                    self.playlists[at].songs = songs;
+                }
+                Some(json!({}))
+            }
+            ("updatePlaylist", Some(Some(at))) => {
+                let list = &mut self.playlists[at];
+                let gone: Vec<usize> = (all("songIndexToRemove").iter())
+                    .map(|place| place.parse().unwrap())
+                    .collect();
+                let mut place = 0;
+                list.songs.retain(|_| {
+                    place += 1;
+                    !gone.contains(&(place - 1))
+                });
+                list.songs.extend(all("songIdToAdd"));
+                list.name = one("name").unwrap_or_else(|| list.name.clone());
+                Some(json!({}))
+            }
+            ("deletePlaylist", Some(Some(at))) => {
+                self.playlists.remove(at);
+                Some(json!({}))
+            }
+            _ => None,
+        }
+    }
 }
 
 impl Marks {
@@ -280,6 +368,12 @@ fn answer(kind: &Kind, seen: &Seen, marks: &mut Marks) -> Vec<u8> {
             }
         }
         return message(kind, 0, json!({}));
+    }
+    if seen.endpoint.contains("Playlist") {
+        return match marks.playlist(kind, seen) {
+            Some(payload) => message(kind, 0, payload),
+            None => message(kind, 70, json!({})),
+        };
     }
     let (artists, albums, songs) = (
         || marks.on(artists()),

@@ -442,3 +442,58 @@ async fn only_what_can_be_rated_and_found_is_asked_for() {
     }
     assert_eq!(plain.count("search3"), 0);
 }
+
+#[tokio::test]
+async fn long_playlists_arrive_whole_also_in_addresses() {
+    for (kind, most) in [(Kind::plain(), 100), (Kind::open(), 250)] {
+        let server = Server::start(kind).await;
+        let provider = server.provider();
+        let playlists = provider.features().playlists.unwrap();
+        let songs: Vec<_> = (0..250)
+            .map(|at| key(&provider, ItemKind::Track, &format!("so{}", at % 6)))
+            .collect();
+        let created = playlists.create("Long", &songs).await.unwrap();
+        let held = async || {
+            let held = playlists.tracks(&created.key).await.unwrap();
+            held.into_iter().map(|track| track.key).collect::<Vec<_>>()
+        };
+        assert_eq!(held().await, songs);
+        let backwards: Vec<_> = songs.iter().rev().cloned().collect();
+        playlists
+            .replace_tracks(&created.key, &backwards)
+            .await
+            .unwrap();
+        assert_eq!(held().await, backwards);
+        playlists.replace_tracks(&created.key, &[]).await.unwrap();
+        assert!(held().await.is_empty());
+        let seen = server.seen();
+        let longest = seen.iter().map(|seen| {
+            let songs = seen
+                .pairs
+                .iter()
+                .filter(|(name, _)| name.starts_with("song"));
+            songs.count()
+        });
+        assert_eq!(longest.max(), Some(most));
+    }
+}
+
+#[tokio::test]
+async fn playlists_of_others_and_smart_ones_cannot_be_changed() {
+    let server = Server::start(Kind::open()).await;
+    let provider = server.provider();
+    let playlists = provider.features().playlists.unwrap();
+    playlists.create("Mine", &[]).await.unwrap();
+    let list = playlists.list().await.unwrap();
+    let editable: Vec<_> = list
+        .iter()
+        .map(|list| (&*list.name, list.editable))
+        .collect();
+    assert_eq!(
+        editable,
+        [("Mine", true), ("Theirs", false), ("Smart", false)]
+    );
+    assert_eq!((list[1].track_count, &list[1].comment), (Some(1), &None));
+    assert_eq!(&*list[1].artwork.as_ref().unwrap().remote_id, "al-al1");
+    assert_eq!(list[2].updated_ms, None);
+}

@@ -11,6 +11,7 @@ mod client;
 mod cursor;
 mod features;
 mod map;
+mod playlists;
 mod stream;
 mod time;
 mod wire;
@@ -99,6 +100,7 @@ impl Provider for SubsonicProvider {
             search: Some(self),
             favourites: Some(self),
             ratings: Some(self),
+            playlists: Some(self),
             play_reports: Some(self),
             ..Features::default()
         }

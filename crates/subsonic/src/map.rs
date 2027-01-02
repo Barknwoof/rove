@@ -2,7 +2,7 @@
 
 use rove_types::{
     Album, AlbumRef, Artist, ArtistCredit, ArtworkRef, AudioFormat, CreditRole, ItemKey, ItemKind,
-    Rating, ReplayGain, SourceId, Track,
+    Playlist, Rating, ReplayGain, SourceId, Track,
 };
 
 use crate::time::parse_ms;
@@ -48,6 +48,27 @@ pub(crate) fn album(source: &SourceId, from: wire::Album) -> Option<Album> {
         starred_ms: date(from.starred),
         rating: rating(from.user_rating),
         ..Album::new(key, title, artist_text)
+    })
+}
+
+/// `user` is the name of this account, if it is known.
+pub(crate) fn playlist(
+    source: &SourceId,
+    user: Option<&str>,
+    from: wire::Playlist,
+) -> Option<Playlist> {
+    let own = match (&from.owner, user) {
+        (Some(owner), Some(user)) => owner.to_lowercase() == user.to_lowercase(),
+        _ => true,
+    };
+    Some(Playlist {
+        key: ItemKey::new(source.clone(), ItemKind::Playlist, from.id?),
+        name: from.name.unwrap_or_default(),
+        comment: from.comment,
+        track_count: from.song_count.and_then(|count| count.try_into().ok()),
+        updated_ms: date(from.changed),
+        editable: from.readonly.map_or(own, |readonly| !readonly),
+        artwork: artwork(source, from.cover_art),
     })
 }
 

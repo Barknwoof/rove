@@ -42,6 +42,13 @@ pub(crate) struct Server {
     pub open_subsonic: bool,
 }
 
+/// How parameters travel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Method {
+    Form,
+    Address,
+}
+
 pub(crate) type Parameters<'a> = &'a [(&'a str, &'a str)];
 
 impl Client {
@@ -76,6 +83,19 @@ impl Client {
             Some(known) => known,
             None => self.sign_in().await,
         }
+    }
+
+    /// The name of the account. A key does not tell it.
+    pub(crate) fn user(&self) -> Option<&str> {
+        match &self.login {
+            Login::Password { user, .. } => Some(user),
+            Login::ApiKey(_) => None,
+        }
+    }
+
+    pub(crate) async fn method(&self) -> Result<Method, ProviderError> {
+        let form = supports_form(&self.server().await?.capabilities.extensions);
+        Ok(if form { Method::Form } else { Method::Address })
     }
 
     fn known(&self) -> Option<Result<Server, ProviderError>> {
@@ -133,7 +153,7 @@ impl Client {
         self.noted(self.fetch(request).await)
     }
 
-    /// Calls an endpoint that adds something. It is never repeated.
+    /// Calls an endpoint that does something else when it is called twice. It is never repeated.
     pub(crate) async fn add(
         &self,
         endpoint: &str,
@@ -214,7 +234,7 @@ pub(crate) fn from_net(error: NetError) -> ProviderError {
     }
 }
 
-fn bad(detail: &str) -> ProviderError {
+pub(crate) fn bad(detail: &str) -> ProviderError {
     ProviderError::new(ErrorKind::BadResponse, detail)
 }
 
