@@ -143,8 +143,9 @@ impl Rove {
         Ok(Told::Everything)
     }
 
-    /// A play that is told twice counts twice. So the server is greeted first, and an unclear answer after that is
-    /// taken for a yes.
+    /// A play that is told twice counts twice. So each is forgotten before it is told, and only noted again if the
+    /// server surely did not count it. An unclear answer, closing or a crash can cost that one play. The server is
+    /// greeted first, now and after an unclear answer, so that it is not more than one.
     async fn tell_plays(
         self: &Arc<Self>,
         id: &SourceId,
@@ -156,25 +157,32 @@ impl Rove {
             return Ok(told(error.kind).unwrap_or(Told::GivenUp));
         }
         for play in plays {
+            let told_now = play.clone();
+            self.in_background(move |rove| {
+                Ok(rove.db.write(move |tx| pending::play_done(tx, &told_now))?)
+            })
+            .await?;
             let answer = match provider.features().play_reports {
                 Some(reports) => reports.submit(std::slice::from_ref(&play)).await,
                 None => Err(ErrorKind::Unsupported.into()),
             };
-            if let Err(error) = answer {
-                tracing::warn!(source = %id, %error, "a source did not take a play");
-                match error.kind {
-                    ErrorKind::Timeout | ErrorKind::BadResponse => {}
-                    kind => {
-                        if let Some(told) = told(kind) {
-                            return Ok(told);
-                        }
-                    }
-                }
+            let Err(error) = answer else {
+                continue;
+            };
+            tracing::warn!(source = %id, %error, "a source did not take a play");
+            let Some(told) = told(error.kind) else {
+                continue;
+            };
+            if !matches!(
+                error.kind,
+                ErrorKind::Timeout | ErrorKind::BadResponse | ErrorKind::ServerFault
+            ) {
+                self.in_background(move |rove| {
+                    Ok(rove.db.write(move |tx| pending::play_again(tx, &play))?)
+                })
+                .await?;
             }
-            self.in_background(move |rove| {
-                Ok(rove.db.write(move |tx| pending::play_done(tx, &play))?)
-            })
-            .await?;
+            return Ok(told);
         }
         Ok(Told::Everything)
     }

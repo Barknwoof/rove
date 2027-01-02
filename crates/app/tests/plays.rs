@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use common::{Bench, PATIENCE, wait};
 use rove_app::{PcmMut, PlayFrom, Playback, Rove, TrackOrder, Wanted};
 use rove_types::SourceId;
-use server::Server;
+use server::{PlayAnswer, Server};
 use speaker::Speaker;
 
 fn setup(server: &Server, rove: &Arc<Rove>) -> SourceId {
@@ -93,4 +93,95 @@ fn a_play_waits_for_the_server_also_through_a_restart() {
     rove.close().unwrap();
     assert_eq!(server.plays().len(), 1);
     assert!(server.plays()[0].1 > 0);
+}
+
+/// A session that plays songs while the server is away, so that their plays wait.
+fn with_waiting_plays(bench: &Bench, server: &Server, songs: u32) -> (Arc<Rove>, SourceId) {
+    for _ in 0..songs {
+        server.add_silence(40);
+    }
+    let rove = bench.open();
+    let id = setup(server, &rove);
+    server.only_stream(true);
+    for row in 0..songs {
+        play(&rove, row, 25_000);
+        bench.clock.advance(Duration::from_secs(40));
+    }
+    rove.close().unwrap();
+    server.only_stream(false);
+    (bench.open(), id)
+}
+
+fn until_tried(server: &Server, times: usize) {
+    let start = Instant::now();
+    while server.play_tries() < times {
+        assert!(start.elapsed() < PATIENCE, "{}", server.play_tries());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_play_is_not_told_again_if_only_the_answer_was_lost() {
+    let bench = Bench::new();
+    let server = Server::start(&[]);
+    let (rove, id) = with_waiting_plays(&bench, &server, 2);
+    server.answer_plays(PlayAnswer::Lost);
+    wait(rove.sync_source(rove.new_operation(), id, Wanted::News)).unwrap();
+    until_tried(&server, 1);
+    server.answer_plays(PlayAnswer::Sent);
+    until_tried(&server, 2);
+    until_plays_are(&server, &["so0", "so1"]);
+    rove.close().unwrap();
+}
+
+#[test]
+fn closing_while_a_play_is_told_does_not_tell_it_again() {
+    let bench = Bench::new();
+    let server = Server::start(&[]);
+    let (rove, id) = with_waiting_plays(&bench, &server, 2);
+    server.answer_plays(PlayAnswer::Held);
+    wait(rove.sync_source(rove.new_operation(), id.clone(), Wanted::News)).unwrap();
+    until_plays_are(&server, &["so0"]);
+    rove.close().unwrap();
+    drop(rove);
+
+    server.answer_plays(PlayAnswer::Sent);
+    let rove = bench.open();
+    wait(rove.sync_source(rove.new_operation(), id, Wanted::News)).unwrap();
+    until_tried(&server, 2);
+    until_plays_are(&server, &["so0", "so1"]);
+    rove.close().unwrap();
+}
+
+#[test]
+fn an_unclear_answer_costs_one_play_and_not_all_that_wait() {
+    let bench = Bench::new();
+    let server = Server::start(&[]);
+    let (rove, id) = with_waiting_plays(&bench, &server, 3);
+    server.garble(Some("scrobble"));
+    wait(rove.sync_source(rove.new_operation(), id, Wanted::News)).unwrap();
+    until_tried(&server, 1);
+    // Long enough for the others to follow at once, and shorter than the pause.
+    std::thread::sleep(Duration::from_secs(1));
+    server.garble(None);
+    until_plays_are(&server, &["so1", "so2"]);
+    rove.close().unwrap();
+}
+
+#[test]
+fn a_refused_play_waits_for_the_next_sign_in() {
+    let bench = Bench::new();
+    let server = Server::start(&[]);
+    let (rove, id) = with_waiting_plays(&bench, &server, 2);
+    server.answer_plays(PlayAnswer::Refused);
+    wait(rove.sync_source(rove.new_operation(), id.clone(), Wanted::News)).unwrap();
+    until_tried(&server, 1);
+    server.answer_plays(PlayAnswer::Sent);
+    rove.close().unwrap();
+    assert!(server.plays().is_empty());
+
+    let rove = bench.open();
+    wait(rove.sync_source(rove.new_operation(), id, Wanted::News)).unwrap();
+    until_plays_are(&server, &["so0", "so1"]);
+    rove.close().unwrap();
 }

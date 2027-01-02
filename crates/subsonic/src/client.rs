@@ -154,6 +154,8 @@ impl Client {
     }
 
     /// Calls an endpoint that does something else when it is called twice. It is never repeated.
+    ///
+    /// Of the errors, `Offline` says that the server did not get it, and `Timeout` that it may have.
     pub(crate) async fn add(
         &self,
         endpoint: &str,
@@ -161,7 +163,15 @@ impl Client {
     ) -> Result<Reply, ProviderError> {
         let form = supports_form(&self.server().await?.capabilities.extensions);
         let request = self.request(endpoint, parameters, Some(form))?.once();
-        self.noted(self.fetch(request).await)
+        let answer = self.http.send(request).await.map_err(|mut error| {
+            error.kind = match (error.kind, error.unsent) {
+                (ErrorKind::Timeout, true) => ErrorKind::Offline,
+                (ErrorKind::Offline | ErrorKind::Tls, false) => ErrorKind::Timeout,
+                (kind, _) => kind,
+            };
+            from_net(error)
+        });
+        self.noted(answer.and_then(|answer| understand(answer.body(), answer.left_origin())))
     }
 
     /// Opens a file. A server reports an error here as an ordinary answer with status 200.

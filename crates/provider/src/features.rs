@@ -120,6 +120,7 @@ pub trait PlayReports: Send + Sync {
     ///
     /// Either all are accepted or the call fails. After an unclear failure such as a timeout the
     /// server may have counted some, so the caller decides whether to risk a double count.
+    /// `Offline` is only the error when nothing was sent.
     fn submit<'a>(&'a self, plays: &'a [PlayReport]) -> Fut<'a, ()>;
 }
 
