@@ -2,6 +2,7 @@
 //!
 //! So far: one full scan. On desktops a folder can also be watched for changes.
 
+mod riff;
 mod scan;
 mod tags;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

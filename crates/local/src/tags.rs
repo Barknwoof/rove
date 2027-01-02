@@ -12,6 +12,8 @@ use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::{MetadataOptions, StandardTag};
 
+use crate::riff;
+
 #[derive(Debug, Default)]
 pub(crate) struct Tags {
     pub title: Option<String>,
@@ -88,6 +90,30 @@ impl Tags {
             _ => {}
         }
     }
+
+    fn take_riff(&mut self, name: [u8; 4], value: &str) {
+        match &name {
+            b"INAM" => self.title = text(value),
+            b"IART" => self.artist = text(value),
+            b"IPRD" => self.album = text(value),
+            b"IGNR" => self.genres.extend(text(value)),
+            // As in `3` or `3/12`.
+            b"ITRK" | b"IPRT" => {
+                let number = value.split('/').next().unwrap_or_default();
+                self.number = number.trim().parse().ok().or(self.number);
+            }
+            b"ICRD" => self.year = year(value.trim()),
+            _ => {}
+        }
+    }
+}
+
+/// How deep the samples of an ALAC stream are. Symphonia leaves this out, but its decoder settings say it: the sixth
+/// byte, after two boxes of 12 bytes in old files.
+fn alac_depth(settings: &[u8]) -> Option<u16> {
+    let old = settings.get(4..8) == Some(b"frma");
+    let depth = *settings.get(if old { 24 + 5 } else { 5 })?;
+    matches!(depth, 16 | 20 | 24 | 32).then_some(depth.into())
 }
 
 /// `None` if the file is not audio that can be played.
@@ -109,6 +135,9 @@ pub(crate) fn read(path: &Path) -> Option<Tags> {
     tags.bit_depth = params
         .bits_per_sample
         .and_then(|bits| u16::try_from(bits).ok());
+    if params.codec == CODEC_ID_ALAC && tags.bit_depth.is_none() {
+        tags.bit_depth = params.extra_data.as_deref().and_then(alac_depth);
+    }
     tags.channels = params
         .channels
         .as_ref()
@@ -130,12 +159,17 @@ pub(crate) fn read(path: &Path) -> Option<Tags> {
             }
         }
     }
+    if tags.codec == "pcm" && tags.title.is_none() {
+        for (name, value) in riff::info(path) {
+            tags.take_riff(name, &value);
+        }
+    }
     Some(tags)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::year;
+    use super::{alac_depth, year};
 
     #[test]
     fn a_year_is_the_start_of_a_date() {
@@ -143,5 +177,14 @@ mod tests {
         assert_eq!(year("2004"), Some(2004));
         assert_eq!(year("April"), None);
         assert_eq!(year("99"), None);
+    }
+
+    #[test]
+    fn alac_settings_give_the_depth_in_both_forms() {
+        let new = [0, 0, 16, 0, 0, 24, 40, 10, 14, 2];
+        assert_eq!(alac_depth(&new), Some(24));
+        let old = [b"\0\0\0\x0cfrmaalac\0\0\0\x24alac\0\0\0\0".as_slice(), &new].concat();
+        assert_eq!(alac_depth(&old), Some(24));
+        assert_eq!(alac_depth(&new[..4]), None);
     }
 }
