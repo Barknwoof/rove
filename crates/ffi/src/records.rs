@@ -18,6 +18,7 @@ pub struct AppConfig {
     pub playback: PlaybackConfig,
     pub appearance: AppearanceConfig,
     pub history: HistoryConfig,
+    pub online: OnlineConfig,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -61,6 +62,19 @@ pub struct HistoryConfig {
     pub report_plays: bool,
 }
 
+/// Which public services may be asked about the music. They get names of albums, artists and songs.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct OnlineConfig {
+    /// Off until the user agrees. The switches below only count with this one.
+    pub enabled: bool,
+    /// MusicBrainz: first years, types, labels and genres of albums.
+    pub album_info: bool,
+    /// Cover Art Archive: missing covers.
+    pub covers: bool,
+    /// LRCLIB: missing lyrics, when they are opened.
+    pub lyrics: bool,
+}
+
 // Both directions name every field, so a new setting does not compile until it is handled here.
 impl From<config::AppConfig> for AppConfig {
     fn from(from: config::AppConfig) -> Self {
@@ -76,6 +90,13 @@ impl From<config::AppConfig> for AppConfig {
                 config::HistoryConfig {
                     record_plays,
                     report_plays,
+                },
+            online:
+                config::OnlineConfig {
+                    enabled,
+                    album_info,
+                    covers,
+                    lyrics,
                 },
         } = from;
         Self {
@@ -103,6 +124,12 @@ impl From<config::AppConfig> for AppConfig {
             history: HistoryConfig {
                 record_plays,
                 report_plays,
+            },
+            online: OnlineConfig {
+                enabled,
+                album_info,
+                covers,
+                lyrics,
             },
         }
     }
@@ -135,6 +162,12 @@ impl From<AppConfig> for config::AppConfig {
             history: config::HistoryConfig {
                 record_plays: from.history.record_plays,
                 report_plays: from.history.report_plays,
+            },
+            online: config::OnlineConfig {
+                enabled: from.online.enabled,
+                album_info: from.online.album_info,
+                covers: from.online.covers,
+                lyrics: from.online.lyrics,
             },
         }
     }

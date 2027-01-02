@@ -22,6 +22,9 @@ pub const MBID: &str = "mbid";
 /// A field of albums and artists: an array of `{"name", "key", "votes"}`, where `key` is made like `genre.name_key`.
 pub const GENRES: &str = "genres";
 
+/// The source in the `ArtworkRef` of such a cover. Ids of real sources are longer.
+pub const COVER_SOURCE: &str = Origin::CoverArtArchive.as_str();
+
 /// The service that said it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
@@ -128,6 +131,35 @@ pub fn genres(conn: &Connection, identity: i64) -> Result<Vec<String>, DbError> 
     )?;
     let rows = query.query_map([identity], |row| row.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The genres and the label of an album, by its row. Tags and the server come first; services fill in what they leave
+/// open.
+pub fn album_details(
+    conn: &Connection,
+    album: i64,
+) -> Result<(Vec<String>, Option<String>), DbError> {
+    let found = conn
+        .prepare_cached("SELECT identity_id, label FROM album WHERE id = ?1")?
+        .query_row([album], |row| {
+            Ok((row.get(0)?, row.get::<_, Option<String>>(1)?))
+        })
+        .optional()?;
+    let (identity, own_label) = found.ok_or(DbError::NotFound("album"))?;
+    let mut query = conn.prepare_cached(
+        "SELECT g.name FROM track t JOIN track_genre x ON x.track_id = t.id JOIN genre g ON g.id = x.genre_id
+         WHERE t.album_id = ?1 GROUP BY g.id ORDER BY count(*) DESC, g.name",
+    )?;
+    let rows = query.query_map([album], |row| row.get(0))?;
+    let mut names: Vec<String> = rows.collect::<Result<_, _>>()?;
+    if names.is_empty() {
+        names = genres(conn, identity)?;
+    }
+    let label = match own_label.filter(|label| !label.is_empty()) {
+        Some(label) => Some(label),
+        None => text(conn, identity, LABEL)?,
+    };
+    Ok((names, label))
 }
 
 /// Raises the revisions of everything that shows facts, so that lists are read again. Once for many facts, as every

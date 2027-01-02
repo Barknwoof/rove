@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use rove_db::repo::settings;
@@ -17,6 +17,7 @@ use crate::credentials::error_kind;
 use crate::downloads::Downloads;
 use crate::events::{Event, EventListener, Events, OperationOutcome};
 use crate::gate::Gate;
+use crate::online::Online;
 use crate::operations::{Cancellation, OpId, Operations, Running};
 use crate::providers::ProviderRegistry;
 use crate::telling::Turns;
@@ -84,6 +85,9 @@ pub struct Rove {
     pub(crate) turns: Turns,
     pub(crate) covers: Covers,
     pub(crate) downloads: Downloads,
+    pub(crate) online: Online,
+    /// For background work that begins in a call with only a reference.
+    pub(crate) me: Weak<Self>,
     config: Mutex<AppConfig>,
     /// Held while settings are written, so that the copy in memory follows the order of the writes.
     config_write: Mutex<()>,
@@ -116,7 +120,8 @@ impl Rove {
             .enable_all()
             .build()
             .map_err(|_| internal("the runtime could not be started"))?;
-        let rove = Arc::new(Self {
+        let online = Online::new();
+        let rove = Arc::new_cyclic(|me| Self {
             db,
             secrets: platform.secrets,
             secret_fallback: platform.secret_fallback.as_ref().map(error_kind),
@@ -129,6 +134,8 @@ impl Rove {
             turns: Turns::default(),
             covers: Covers::new(platform.paths.cache()),
             downloads: Downloads::new(platform.paths.downloads()),
+            online,
+            me: Weak::clone(me),
             config: Mutex::new(config),
             config_write: Mutex::default(),
             operations: Arc::default(),
@@ -144,6 +151,7 @@ impl Rove {
                 Ok(())
             }));
         }
+        rove.look_up_online();
         tracing::info!(
             version = Self::version().version,
             schema = SCHEMA_VERSION,
@@ -166,12 +174,14 @@ impl Rove {
     /// Checks and saves the settings. They are in use only once they are stored.
     pub fn set_config(&self, config: AppConfig) -> Result<(), RoveError> {
         config.validate()?;
-        let _order = lock(&self.config_write);
+        let order = lock(&self.config_write);
         let stored = config.clone();
         self.db
             .write(move |tx| settings::save_config(tx, &stored))?;
         *lock(&self.config) = config;
         self.events.send(Event::ConfigChanged);
+        drop(order);
+        self.look_up_online();
         Ok(())
     }
 
@@ -180,7 +190,7 @@ impl Rove {
         &self,
         change: impl FnOnce(&mut AppConfig),
     ) -> Result<(), RoveError> {
-        let _order = lock(&self.config_write);
+        let order = lock(&self.config_write);
         let mut config = lock(&self.config).clone();
         change(&mut config);
         config.validate()?;
@@ -189,6 +199,8 @@ impl Rove {
             .write(move |tx| settings::save_config(tx, &stored))?;
         *lock(&self.config) = config;
         self.events.send(Event::ConfigChanged);
+        drop(order);
+        self.look_up_online();
         Ok(())
     }
 

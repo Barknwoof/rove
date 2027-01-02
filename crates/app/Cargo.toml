@@ -15,6 +15,7 @@ rove-engine = { workspace = true }
 rove-intel = { workspace = true }
 rove-library = { workspace = true }
 rove-local = { workspace = true }
+rove-metadata = { workspace = true }
 rove-net = { workspace = true }
 rove-platform = { workspace = true }
 rove-provider = { workspace = true }

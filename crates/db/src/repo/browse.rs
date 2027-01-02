@@ -97,16 +97,26 @@ pub struct ArtistRow {
     pub artwork: Option<ArtworkRef>,
 }
 
+// What services say, in `fact`, only fills in what the source leaves open.
 const TRACK: &str = "SELECT s.uid, t.remote_id, w.origin_ref, t.id, t.identity_id, t.title,
     t.artist_text, t.album_id, a.title, a.identity_id, t.disc, t.number, t.duration_ms, t.codec,
     t.sample_rate, t.bit_depth, t.channels, t.rg_track_gain, t.rg_track_peak, t.rg_album_gain,
     t.rg_album_peak, t.starred_ms, t.rating, EXISTS (SELECT 1 FROM download d
-      WHERE d.source_id = t.source_id AND d.remote_id = t.remote_id AND d.state = 'done')
+      WHERE d.source_id = t.source_id AND d.remote_id = t.remote_id AND d.state = 'done'),
+    iif(a.artwork_id IS NULL, (SELECT f.value_json ->> '$' FROM fact f
+      WHERE f.identity_id = a.identity_id AND f.field = 'cover'), NULL) AS cover
   FROM track t JOIN source s ON s.id = t.source_id LEFT JOIN album a ON a.id = t.album_id
   LEFT JOIN artwork w ON w.id = a.artwork_id AND w.origin = 'source:' || s.uid";
 
 const ALBUM: &str = "SELECT s.uid, a.remote_id, w.origin_ref, a.id, a.identity_id, a.title,
-    a.artist_text, a.year, a.original_year, a.release_type, a.track_total, a.starred_ms, a.rating
+    a.artist_text, a.year,
+    coalesce(a.original_year, (SELECT f.value_json ->> '$' FROM fact f
+      WHERE f.identity_id = a.identity_id AND f.field = 'original_year')),
+    coalesce(a.release_type, (SELECT f.value_json ->> '$' FROM fact f
+      WHERE f.identity_id = a.identity_id AND f.field = 'release_type')),
+    a.track_total, a.starred_ms, a.rating,
+    iif(a.artwork_id IS NULL, (SELECT f.value_json ->> '$' FROM fact f
+      WHERE f.identity_id = a.identity_id AND f.field = 'cover'), NULL) AS cover
   FROM album a JOIN source s ON s.id = a.source_id
   LEFT JOIN artwork w ON w.id = a.artwork_id AND w.origin = 'source:' || s.uid";
 
@@ -303,6 +313,16 @@ fn read_names(
     ))
 }
 
+/// The cover of a service, for an album without one.
+fn read_cover(row: &Row<'_>) -> Result<Option<ArtworkRef>, rusqlite::Error> {
+    let id: Option<String> = row.get("cover")?;
+    let source = SourceId::new(super::facts::COVER_SOURCE).ok();
+    Ok(id.zip(source).map(|(id, source)| ArtworkRef {
+        source,
+        remote_id: id.into(),
+    }))
+}
+
 fn read_rating(row: &Row<'_>, column: usize) -> Result<Option<Rating>, rusqlite::Error> {
     Ok(row.get::<_, Option<u8>>(column)?.and_then(Rating::new))
 }
@@ -334,7 +354,7 @@ fn read_track(row: &Row<'_>) -> Result<TrackRow, rusqlite::Error> {
         starred_ms: row.get(21)?,
         rating: read_rating(row, 22)?,
         downloaded: row.get(23)?,
-        artwork,
+        artwork: artwork.or(read_cover(row)?),
     })
 }
 
@@ -352,7 +372,7 @@ fn read_album(row: &Row<'_>) -> Result<AlbumRow, rusqlite::Error> {
         track_total: row.get(10)?,
         starred_ms: row.get(11)?,
         rating: read_rating(row, 12)?,
-        artwork,
+        artwork: artwork.or(read_cover(row)?),
     })
 }
 

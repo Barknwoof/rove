@@ -63,20 +63,28 @@ impl Services {
         Ok(Self {
             musicbrainz: MusicBrainz::new(
                 &places.musicbrainz,
-                client("musicbrainz", places.musicbrainz_pause)?,
+                client("musicbrainz", places.musicbrainz_pause, LIMIT)?,
             ),
             cover_art: CoverArtArchive::new(
                 &places.cover_art,
-                client("coverartarchive", places.cover_art_pause)?,
+                client("coverartarchive", places.cover_art_pause, LIMIT)?,
             ),
-            lrclib: Lrclib::new(&places.lrclib, client("lrclib", places.lrclib_pause)?),
+            lrclib: Lrclib::new(
+                &places.lrclib,
+                client("lrclib", places.lrclib_pause, LYRICS_LIMIT)?,
+            ),
         })
     }
 }
 
-fn client(alias: &str, pause: Duration) -> Result<HttpClient, NetError> {
+const LIMIT: Duration = Duration::from_secs(60);
+/// Someone is waiting for the lyrics.
+const LYRICS_LIMIT: Duration = Duration::from_secs(20);
+
+fn client(alias: &str, pause: Duration, limit: Duration) -> Result<HttpClient, NetError> {
     let mut config = ClientConfig::new(alias);
     config.limiter = Some(Arc::new(RateLimiter::new(pause)));
+    config.timeouts.total = limit;
     config.max_connections_per_host = 2;
     config.max_body_bytes = 4 * 1024 * 1024;
     HttpClient::new(config)

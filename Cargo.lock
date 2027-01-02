@@ -4708,6 +4708,7 @@ dependencies = [
  "rove-intel",
  "rove-library",
  "rove-local",
+ "rove-metadata",
  "rove-net",
  "rove-platform",
  "rove-provider",
