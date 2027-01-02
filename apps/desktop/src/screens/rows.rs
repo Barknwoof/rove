@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use rove_app::{AlbumRow, ArtistRow, PageAnswer, TrackRow, ViewId, ViewInfo, ViewRows};
-use rove_types::RoveError;
+use rove_types::{RoveError, SourceId};
 use slint::{Model, ModelNotify, ModelTracker};
 
 use super::Spawn;
@@ -154,11 +154,17 @@ fn row_data(rows: ViewRows) -> Vec<RowData> {
 fn track(row: TrackRow) -> RowData {
     RowData {
         loaded: true,
+        key: track_key(&row.key.source, &row.key.remote_id).into(),
         title: row.title.into(),
         artist: row.artist_text.into(),
         album: row.album_title.unwrap_or_default().into(),
         trailing: duration(row.duration_ms).into(),
     }
+}
+
+/// Tells whether a row is the track that is playing.
+pub(super) fn track_key(source: &SourceId, remote_id: &str) -> String {
+    format!("{source} {remote_id}")
 }
 
 fn album(row: AlbumRow) -> RowData {

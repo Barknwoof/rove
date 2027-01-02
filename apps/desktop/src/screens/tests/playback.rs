@@ -66,8 +66,29 @@ fn a_folder_is_added_and_a_song_played() {
     assert_eq!(player.get_artist(), "The Examples");
     assert!(!player.get_paused());
 
+    let playing = || -> Vec<_> {
+        with_role(&window, AccessibleRole::ListItem)
+            .into_iter()
+            .filter(|row| row.accessible_description().is_some_and(|d| d == "Playing"))
+            .filter_map(|row| row.accessible_label())
+            .collect()
+    };
+    assert!(playing()[0].starts_with("First Light"), "{:?}", playing());
+
     press_button(&window, "Next");
     hear(&window, "Second Wind");
+    // The mark moves with the music, not with what was clicked.
+    assert_eq!(playing().len(), 1);
+    assert!(playing()[0].starts_with("Second Wind"), "{:?}", playing());
+
+    let volume = ElementHandle::find_by_accessible_label(&*window, "Volume")
+        .next()
+        .unwrap();
+    volume.set_accessible_value("0.5");
+    assert_eq!(window.global::<Player>().get_volume(), 0.5);
+    volume.invoke_accessible_decrement_action();
+    assert_eq!(volume.accessible_value().unwrap(), "0.45");
+    assert_eq!(window.core().volume(), 0.45);
 
     press_button(&window, "Pause");
     let start = Instant::now();

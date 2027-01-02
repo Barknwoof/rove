@@ -36,6 +36,8 @@ export global Player {
     // A track is loaded, playing or paused.
     in property <bool> active;
     in property <bool> paused;
+    // The `key` of the row of the track, or empty.
+    in property <string> playing-key;
     in property <string> title;
     in property <string> artist;
     in property <string> elapsed;
