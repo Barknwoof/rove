@@ -1,6 +1,7 @@
 # Rove project status
 
-Updated 2026-12-30. **Current phase: 2, first player.** Phases 0 and 1 are complete apart from the open test below.
+Updated 2027-01-02. **Current phase: 3, Navidrome and OpenSubsonic.** Phases 0 and 1 are complete apart from the open test
+below. Phase 2 is complete apart from spike S4 and the tests on real hardware.
 
 ## Active agents
 Cap: three implementing at once. See MODULE_OWNERSHIP.md.
@@ -34,6 +35,23 @@ Run on 2026-12-29 at commit 79bd78d, where all 12 CI jobs passed. Five are met, 
 | No canary secret in logs, errors or database | Met | `rove-app`, `rove-ffi`, `rove-net` tests |
 | Keystore round trip on Windows, macOS, Linux, Android emulator | Met | CI keystore jobs and the Android 14 and Android 8 emulator steps |
 | S1 and S2 answered and accepted by the owner | Met, with accessibility deferred | S1 accepted, to be measured again on real phones. S2: Slint stays for now; screen reader part deferred by the owner, untested (Orca reports wrong list sizes, NVDA and VoiceOver not run) |
+
+## Phase 3 so far
+Started on 2027-01-02. Nothing of it can be seen in an app yet.
+
+| Part | State |
+|---|---|
+| `rove-subsonic`: sign-in by password or API key, extensions, reading the library, artwork, streams | Done. Passes the contract suite against a small server in the tests, and against a real Navidrome 0.66.0 each night and when the crate changes (`tools/navidrome/test.sh`) |
+| Sync into the database, adding a server in the desktop app | Next |
+| Search, favourites, ratings, playlists, lyrics, play reports, server queue | Not started |
+| Downloads, offline, pending writes, stream cache, network loss | Not started |
+
+Known gaps of `rove-subsonic`:
+- The API has no list of changes, so every read of the library is a full one. 3,000 tracks took 0.3 s on one machine.
+  Finding out cheaply that nothing changed belongs to the sync.
+- A server that refuses the salted sign-in (error 41, for example with LDAP) is reported as unsupported. Rove does not
+  fall back to sending the password itself.
+- Plain Subsonic servers are only tested with the server in the tests, not with a real one. API keys likewise.
 
 ## Phase 2 so far
 Started on 2026-12-29. Screen reader checks do not hold it up (owner's decision).
