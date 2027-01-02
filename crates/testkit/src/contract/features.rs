@@ -2,7 +2,7 @@
 
 use rove_provider::{
     ErrorKind, Favourites, LyricsSource, PlayReport, PlayReports, PlayState, PlayingNow,
-    QueueSnapshot, Ratings, RemoteQueue, Search, SearchLimits, Similarity,
+    QueueSnapshot, Ratings, RemoteQueue, Search, SearchHits, SearchLimits, Similarity,
 };
 use rove_types::{Item, ItemKey, ItemKind, Rating};
 
@@ -80,15 +80,26 @@ impl Suite<'_> {
                 artists: only(ItemKind::Artist),
             };
             let answer = search.search(name(item), limits).await;
-            let Some(hits) = self.succeeded(PART, "search", answer) else {
+            let Some(mut hits) = self.succeeded(PART, "search", answer) else {
                 continue;
             };
+            // How words are joined is up to the server. Navidrome 0.66 finds "Ünï 曲" by each of its words, but not by
+            // both, because it looks for other scripts in another way.
+            let word = name(item).split_whitespace().next();
+            if let Some(word) = word.filter(|_| hits == SearchHits::default()) {
+                let answer = search.search(word, limits).await;
+                let Some(again) = self.succeeded(PART, "search", answer) else {
+                    continue;
+                };
+                hits = again;
+            }
             let counts = [hits.tracks.len(), hits.albums.len(), hits.artists.len()];
             // Another item may have the same name, so only the number is certain.
             let wanted = [limits.tracks, limits.albums, limits.artists].map(|limit| limit as usize);
             if counts != wanted {
-                let what =
-                    format!("asked for {wanted:?} results of an exact {kind} name, got {counts:?}");
+                let what = format!(
+                    "asked for {wanted:?} results of a {kind} name and its first word, got {counts:?}"
+                );
                 self.broken(PART, what);
             }
             for track in &hits.tracks {
