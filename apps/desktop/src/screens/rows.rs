@@ -151,7 +151,7 @@ fn row_data(rows: ViewRows) -> Vec<RowData> {
     }
 }
 
-fn track(row: TrackRow) -> RowData {
+pub(super) fn track(row: TrackRow) -> RowData {
     RowData {
         loaded: true,
         key: track_key(&row.key.source, &row.key.remote_id).into(),
@@ -160,6 +160,7 @@ fn track(row: TrackRow) -> RowData {
         album: row.album_title.unwrap_or_default().into(),
         trailing: duration(row.duration_ms).into(),
         favourite: row.starred_ms.is_some(),
+        is_album: false,
     }
 }
 
@@ -175,13 +176,14 @@ pub(super) fn track_of(key: &str) -> Option<ItemKey> {
     Some(ItemKey::new(source, ItemKind::Track, remote_id))
 }
 
-fn album(row: AlbumRow) -> RowData {
+pub(super) fn album(row: AlbumRow) -> RowData {
     let year = row.year.map(|year| year.to_string());
     RowData {
         loaded: true,
         title: row.title.into(),
         artist: row.artist_text.into(),
         trailing: year.unwrap_or_default().into(),
+        is_album: true,
         ..RowData::default()
     }
 }

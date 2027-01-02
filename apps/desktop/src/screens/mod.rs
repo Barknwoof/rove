@@ -5,6 +5,7 @@ mod library;
 mod pages;
 mod player;
 mod rows;
+mod search;
 mod servers;
 #[cfg(test)]
 mod tests;
@@ -23,6 +24,7 @@ use slint::{ComponentHandle as _, Timer, TimerMode, Weak};
 use crate::core::{Core, StartError, Startup};
 use crate::ui::{App, AppInfo, Catalogue, LoginStorage, MainWindow, Problem, Stage};
 use library::Library;
+use search::Search;
 use servers::ServerList;
 
 /// Until then the window is not shown, so that it appears once, in the right theme and with its content.
@@ -54,6 +56,7 @@ enum State {
     Ready {
         core: Rc<Core>,
         _library: Rc<Library>,
+        _search: Rc<Search>,
         _servers: Rc<ServerList>,
         _player: Timer,
     },
@@ -135,8 +138,9 @@ impl Screens {
         let servers = ServerList::connect(&window, &core, self.spawn);
         let player = player::connect(&window, &core, self.spawn);
         self.state.replace(State::Ready {
-            core,
+            core: Rc::clone(&core),
             _library: library,
+            _search: Search::connect(&window, &core, self.spawn),
             _servers: servers,
             _player: player,
         });

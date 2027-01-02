@@ -1,6 +1,7 @@
 //! Changing the catalogue, and telling the client that it changed.
 
 use rove_db::repo::revision;
+use rove_db::search::{self, Limits, Results};
 use rove_db::{DbError, WriteTx};
 use rove_library::sync;
 use rove_types::{Item, RoveError, SourceId};
@@ -16,6 +17,12 @@ impl Rove {
     pub fn store_items(&self, source: &SourceId, items: Vec<Item>) -> Result<(), RoveError> {
         let source = source.clone();
         self.write_library(move |tx| sync::add(tx, &source, &items))
+    }
+
+    /// Finds tracks, albums and artists that have every word of `text`, or words that begin with it. It looks in what is
+    /// stored here, which includes servers that are away.
+    pub fn search(&self, text: &str, limits: Limits) -> Result<Results, RoveError> {
+        Ok(self.db.read(|conn| search::search(conn, text, limits))?)
     }
 
     /// Makes the catalogue of `source` exactly these items, all or none: what is not among them is removed.

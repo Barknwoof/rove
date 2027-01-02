@@ -307,7 +307,7 @@ fn rescan(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
     }));
 }
 
-fn play(core: &Rc<Core>, spawn: Spawn, from: PlayFrom) {
+pub(super) fn play(core: &Rc<Core>, spawn: Spawn, from: PlayFrom) {
     let asked = core.play(from);
     spawn(Box::pin(async move {
         if let Err(error) = asked.await {

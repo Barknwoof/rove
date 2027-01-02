@@ -1,0 +1,53 @@
+import { Tokens } from "../tokens.slint";
+import { Catalogue } from "../catalogue.slint";
+import { Player } from "../player.slint";
+import { Finder } from "../search.slint";
+import { RowList } from "../components/row-list.slint";
+import { ScrollThumb } from "../components/scroll-thumb.slint";
+import { TextField } from "../components/text-field.slint";
+import { CaptionText, DisplayText } from "../components/text.slint";
+
+export component SearchScreen {
+    accessible-role: main;
+    accessible-label: @tr("Search");
+
+    init => { field.focus(); }
+
+    VerticalLayout {
+        VerticalLayout {
+            padding: Tokens.spacing-page;
+            padding-bottom: Tokens.spacing-xl;
+            spacing: Tokens.spacing-lg;
+            DisplayText { text: @tr("Search"); }
+            field := TextField {
+                label: @tr("Songs, albums and artists");
+                text <=> Finder.text;
+                edited => { Finder.look(); }
+            }
+            CaptionText {
+                color: Finder.failed ? Tokens.text-error : Tokens.text-secondary;
+                text: Finder.failed ? @tr("The search did not work. Try again.")
+                    : Finder.answered == "" ? @tr("Type the beginning of any word in a title, artist or album.")
+                    : Finder.rows.length == 0 ? @tr("Nothing found for “{0}”.", Finder.answered)
+                    : @tr("{n} result" | "{n} results" % Finder.rows.length);
+            }
+        }
+        Rectangle {
+            list := RowList {
+                label: @tr("Results");
+                rows: Finder.rows;
+                playing-key: Player.playing-key;
+                has-second-line: true;
+                has-album: true;
+                activated => { Finder.play(self.current); }
+                favourite-chosen(key, favourite) => { Catalogue.set-favourite(key, favourite); }
+            }
+            ScrollThumb {
+                x: parent.width - self.width;
+                value <=> list.content-y;
+                content-height: list.content-height;
+                page-height: list.visible-height;
+            }
+        }
+    }
+}

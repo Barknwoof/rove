@@ -47,6 +47,7 @@ Started on 2027-01-02. To try it: `cargo run --release -p rove-desktop`, then Se
 | Desktop: the Servers screen adds, reads and removes servers. Each is asked for news at every start | Done, tested. Seen in a Linux window on a virtual display with a real Navidrome 0.66.0 |
 | `rove-subsonic`: search, favourites, ratings, play reports | Done. Passes the contract suite like the rest. So far only favourites are used |
 | Favourites: stored at once, and told to the server when it can be reached, also after a restart. Desktop: a heart on each song and in the player bar, and the Favourites list | Done for songs, tested. Albums and artists can be favourites in the core, but have no button |
+| Desktop: Search finds albums and songs while typing, also those of a server that is away | Done, tested. It looks in the local copy, not on the server |
 | Playlists, lyrics, server queue | Not started |
 | Downloads, offline, stream cache | Not started |
 

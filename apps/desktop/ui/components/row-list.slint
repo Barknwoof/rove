@@ -14,6 +14,8 @@ export struct RowData {
     // Duration or year.
     trailing: string,
     favourite: bool,
+    // Among the results of a search, which also hold songs.
+    is-album: bool,
 }
 
 component ListRow {
@@ -77,14 +79,15 @@ component ListRow {
                 if root.has-album: LabelText {
                     horizontal-stretch: 2;
                     preferred-width: 0px;
-                    text: root.data.album;
+                    text: root.data.is-album ? @tr("Album") : root.data.album;
                     color: Tokens.text-secondary;
                 }
                 // A small target for the mouse. The keyboard has the F key, and the player bar a button.
-                if root.data.key != "": heart := TouchArea {
+                if root.has-album: heart := TouchArea {
+                    enabled: root.data.key != "";
                     width: Tokens.icon-md;
                     clicked => { root.favourite-chosen(); }
-                    if root.data.favourite || touch.has-hover || heart.has-hover: Image {
+                    if root.data.key != "" && (root.data.favourite || touch.has-hover || heart.has-hover): Image {
                         width: Tokens.icon-sm;
                         height: Tokens.icon-sm;
                         source: root.data.favourite ? @image-url("../../../../design/icons/favourites-filled.svg")
@@ -157,6 +160,7 @@ component RowListBase inherits ListView {
 
         accessible-role: list-item;
         accessible-label: !data.loaded ? @tr("Loading")
+            : data.is-album && root.has-album ? @tr("{0}, {1}, album", data.title, data.artist)
             : data.album != "" ? @tr("{0}, {1}, {2}, {3}", data.title, data.artist, data.album, data.trailing)
             : data.trailing != "" ? @tr("{0}, {1}, {2}", data.title, data.artist, data.trailing)
             : data.artist != "" ? @tr("{0}, {1}", data.title, data.artist)

@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use super::subsonic::{Server, USER};
 use super::*;
-use crate::ui::{Catalogue, PlayTrouble, Player, ServerState, ServerTrouble, Servers};
+use crate::ui::{Catalogue, Finder, PlayTrouble, Player, ServerState, ServerTrouble, Servers};
 
 fn click(window: &MainWindow, label: &str) {
     ElementHandle::find_by_accessible_label(window, label)
@@ -175,4 +175,45 @@ fn a_song_becomes_a_favourite_and_stops_being_one() {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[test]
+fn a_search_finds_albums_and_songs_and_plays_them() {
+    let server = Server::start(&["joined/first.flac", "joined/second.flac"]);
+    let window = open();
+    add(&window, &server.url);
+    window.global::<Catalogue>().invoke_changed();
+    settle();
+    window.global::<Sections>().set_current(Section::Search);
+    settle();
+    let finder = window.global::<Finder>();
+    let look = |text: &str| {
+        finder.set_text(text.into());
+        finder.invoke_look();
+        settle();
+        let rows = finder.get_rows();
+        rows.iter()
+            .map(|row| row.title.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(look("night")[0], "Night Drive");
+    assert_eq!(finder.get_rows().row_count(), 3, "the album and its songs");
+    assert_eq!(look("song 1"), ["Song 1"]);
+    assert!(look("nobody").is_empty());
+    assert!(has_label(&window, "Nothing found for “nobody”."));
+
+    look("night");
+    finder.invoke_play(2);
+    settle();
+    let title = finder.get_rows().row_data(2).unwrap().title;
+    let start = Instant::now();
+    while window
+        .core()
+        .now_playing()
+        .is_none_or(|now| now.title != title.as_str())
+    {
+        assert!(start.elapsed() < Duration::from_secs(20), "nothing plays");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(look("").is_empty());
 }

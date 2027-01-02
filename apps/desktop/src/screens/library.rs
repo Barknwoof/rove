@@ -10,7 +10,7 @@ use super::Spawn;
 use super::player;
 use super::rows::{PagedRows, track_of};
 use crate::core::Core;
-use crate::ui::{Catalogue, MainWindow, Section, Sections};
+use crate::ui::{Catalogue, Finder, MainWindow, Section, Sections};
 
 pub struct Library {
     window: slint::Weak<MainWindow>,
@@ -94,6 +94,7 @@ impl Library {
         self.refresh();
         if let Some(window) = self.window.upgrade() {
             player::show_favourite(&window, &self.core, self.spawn);
+            window.global::<Finder>().invoke_look();
         }
         let list = self.list.borrow().clone();
         match list {

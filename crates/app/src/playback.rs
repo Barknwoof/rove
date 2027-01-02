@@ -81,20 +81,25 @@ pub struct Signal {
 }
 
 /// Where a queue comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlayFrom {
     /// The list of all songs in this order, starting at this row.
     Songs { order: TrackOrder, row: u32 },
     /// The album at this row of the list of albums in this order, from its first track.
     Albums { order: AlbumOrder, row: u32 },
+    /// What a search found: these tracks, by their [`TrackRow::id`], starting at this one of them.
+    Found { tracks: Vec<i64>, row: u32 },
+    /// An album by its [`AlbumRow::id`](crate::AlbumRow::id), from its first track.
+    Album { id: i64 },
 }
 
 impl PlayFrom {
     /// How the history names it. Stored, so it never changes.
-    const fn context(self) -> &'static str {
+    const fn context(&self) -> &'static str {
         match self {
             Self::Songs { .. } => "songs",
-            Self::Albums { .. } => "album",
+            Self::Albums { .. } | Self::Album { .. } => "album",
+            Self::Found { .. } => "search",
         }
     }
 }
@@ -701,8 +706,21 @@ impl Rove {
     /// The tracks of `from` that can be played, and where among them to start.
     fn queue_of(&self, from: PlayFrom) -> Result<(Vec<PlayItem>, usize), RoveError> {
         let origins = self.origins()?;
+        let context: Arc<str> = from.context().into();
         let (rows, row) = self.db.read(|conn| {
             Ok(match from {
+                PlayFrom::Album { id } => (browse::album_tracks(conn, id)?, 0),
+                PlayFrom::Found { tracks, row } => {
+                    let (mut found, mut start) = (Vec::new(), 0);
+                    for (at, id) in tracks.into_iter().enumerate() {
+                        if at == row as usize {
+                            start = found.len();
+                        }
+                        // One can have gone since the search.
+                        found.extend(browse::track(conn, id)?);
+                    }
+                    (found, start)
+                }
                 PlayFrom::Albums { order, row } => {
                     let page = Page {
                         offset: row,
@@ -718,7 +736,6 @@ impl Rove {
             })
         })?;
         let mut items = Vec::new();
-        let context: Arc<str> = from.context().into();
         let mut start = 0;
         for (at, track) in rows.into_iter().enumerate() {
             let Some(origin) = origins.get(&track.key.source) else {
