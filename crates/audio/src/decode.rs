@@ -3,7 +3,9 @@
 use std::io::{Seek, SeekFrom};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
+use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
+use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
+use symphonia::core::codecs::registry::RegisterableAudioDecoder as _;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
@@ -11,6 +13,7 @@ use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::packet::Packet;
 use symphonia::core::units::Timestamp;
+use symphonia_adapter_libopus::OpusDecoder;
 
 /// Why a stream cannot be decoded. No variant carries text from the file or a path.
 #[derive(Clone, Copy, Debug, thiserror::Error, PartialEq, Eq)]
@@ -51,12 +54,21 @@ pub struct StreamInfo {
     pub frames: Option<u64>,
 }
 
+/// What an Opus decoder needs of audio before a position to sound right there: 80 ms.
+const OPUS_PREROLL: u64 = 3840;
+
 pub struct Decoder {
     /// `None` only after a failed rewind.
     format: Option<Box<dyn FormatReader>>,
     codec: Box<dyn AudioDecoder>,
     track: u32,
     info: StreamInfo,
+    /// Frames at the start of the stream that are not part of the audio and that the codec leaves in: Opus.
+    delay: u64,
+    /// How much before a position decoding must start.
+    preroll: u64,
+    /// A factor the header asks for, in Opus.
+    gain: Option<f64>,
     /// The frame after the last one handed out.
     position: u64,
     /// Frames before this one are dropped, after a seek that landed early.
@@ -81,6 +93,8 @@ impl Decoder {
             .and_then(|params| params.audio())
             .ok_or(DecodeError::Unsupported)?;
         let channels = params.channels.as_ref().map(|channels| channels.count());
+        let opus = (params.codec == CODEC_ID_OPUS).then(|| OpusHead::read(params));
+        let delay = opus.map_or(0, |head| head.pre_skip);
         let info = StreamInfo {
             sample_rate_hz: params.sample_rate.ok_or(DecodeError::Unsupported)?,
             channels: channels
@@ -88,17 +102,28 @@ impl Decoder {
                 .ok_or(DecodeError::Unsupported)?,
             // Lossy formats have no depth of their own; what they decode to is as fine as it gets.
             bits_per_sample: params.bits_per_sample.unwrap_or(32),
-            frames: track.num_frames,
+            frames: track.num_frames.map(|frames| frames.saturating_sub(delay)),
         };
         let mut options = AudioDecoderOptions::default();
         options.verify = true;
-        let codec = symphonia::default::get_codecs().make_audio_decoder(params, &options)?;
+        let codec = if opus.is_some() {
+            // Without the header, so that the adapter cuts nothing itself: it would do so only once, and not
+            // again after going back to the start.
+            let mut params = params.clone();
+            params.extra_data = None;
+            OpusDecoder::try_registry_new(&params, &options)?
+        } else {
+            symphonia::default::get_codecs().make_audio_decoder(params, &options)?
+        };
         let track = track.id;
         Ok(Self {
             format: Some(format),
             codec,
             track,
             info,
+            delay,
+            preroll: if opus.is_some() { OPUS_PREROLL } else { 0 },
+            gain: opus.and_then(|head| head.gain()),
             position: 0,
             target: 0,
             sought: false,
@@ -133,15 +158,23 @@ impl Decoder {
             if packet.track_id != self.track {
                 continue;
             }
-            // Before zero lies what the encoder put in front of the audio, which the codec has cut off already.
-            let start = u64::try_from(packet.pts.get()).unwrap_or(0);
-            let end = self.decode(&packet, block)? as u64 + start;
-            if end <= self.target {
+            // Before zero lies what the encoder put in front of the audio. Most codecs have cut it off already.
+            let start = packet.pts.get().saturating_sub_unsigned(self.delay);
+            let start = if self.delay == 0 { start.max(0) } else { start };
+            let end = start.saturating_add_unsigned(self.decode(&packet, block)? as u64);
+            let target = i64::try_from(self.target).map_err(|_| DecodeError::Seek)?;
+            if end <= target {
                 continue;
             }
-            let early = self.target.saturating_sub(start) as usize;
+            let early = usize::try_from(target.saturating_sub(start)).unwrap_or(0);
             block.drain(..early * usize::from(self.info.channels));
-            self.position = end;
+            if let Some(gain) = self.gain {
+                for sample in block.iter_mut() {
+                    // A conversion that stops at full scale.
+                    *sample = (f64::from(*sample) * gain) as i32;
+                }
+            }
+            self.position = u64::try_from(end).map_err(|_| DecodeError::Corrupt)?;
             return Ok(true);
         }
     }
@@ -184,7 +217,10 @@ impl Decoder {
 
     /// Makes `frame` the first frame of the next block.
     pub fn seek(&mut self, frame: u64) -> Result<(), DecodeError> {
-        let ts = i64::try_from(frame).map_err(|_| DecodeError::Seek)?;
+        let ts = frame
+            .saturating_add(self.delay)
+            .saturating_sub(self.preroll);
+        let ts = i64::try_from(ts).map_err(|_| DecodeError::Seek)?;
         if self.info.frames.is_some_and(|frames| frame >= frames) {
             return Err(DecodeError::Seek);
         }
@@ -219,6 +255,33 @@ impl Decoder {
         } else {
             result.verify_ok
         }
+    }
+}
+
+/// What the header of an Opus stream adds to the codec parameters.
+#[derive(Clone, Copy)]
+struct OpusHead {
+    pre_skip: u64,
+    /// In 1/256 dB.
+    output_gain: i16,
+}
+
+impl OpusHead {
+    fn read(params: &AudioCodecParameters) -> Self {
+        let head = params.extra_data.as_deref().unwrap_or_default();
+        let two = |at: usize| {
+            head.get(at..at + 2)
+                .and_then(|bytes| <[u8; 2]>::try_from(bytes).ok())
+                .unwrap_or_default()
+        };
+        Self {
+            pre_skip: u64::from(u16::from_le_bytes(two(10))),
+            output_gain: i16::from_le_bytes(two(16)),
+        }
+    }
+
+    fn gain(self) -> Option<f64> {
+        (self.output_gain != 0).then(|| 10_f64.powf(f64::from(self.output_gain) / (256.0 * 20.0)))
     }
 }
 

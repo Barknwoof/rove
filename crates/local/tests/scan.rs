@@ -87,12 +87,15 @@ fn every_format_is_found_with_its_tags() {
     let expected = [
         tagged("alac.m4a", "alac"),
         bare("tone-24.wav", "tone-24"),
+        bare("tone-opus-ref.wav", "tone-opus-ref"),
         tagged("tone.m4a", "aac"),
         tagged("tone.mp3", "mp3"),
         tagged("tone.ogg", "vorbis"),
+        tagged("tone.opus", "opus"),
     ];
     // tone.wav sorts last. Whether its tags are read is left open: WAV keeps few of them.
-    assert_eq!(found[..5], expected);
-    assert_eq!(found[5].0, "tone.wav");
-    assert_eq!(found[5].1, "pcm");
+    assert_eq!(found.len(), 8);
+    assert_eq!(found[..7], expected);
+    assert_eq!(found[7].0, "tone.wav");
+    assert_eq!(found[7].1, "pcm");
 }

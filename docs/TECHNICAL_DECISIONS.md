@@ -64,6 +64,7 @@ This file serves as Rove's DECISIONS.md. The owner gave the go-ahead on 2026-12-
 - **Context.** Symphonia 0.6.1 covers FLAC, MP3, AAC-LC, ALAC, Vorbis and WAV. Both projects patch it. Sonora fixed 32-bit stereo FLAC; Nori fixed an Ogg seek and high-rate AAC. Its other changes are speed only.
 - **Options.** Stock Symphonia; a fork; FFmpeg; platform decoders.
 - **Proposal.** Stock Symphonia, bugs reported upstream. Opus through `opus-rs` 0.1.42 if it passes the official test vectors, otherwise libopus. HE-AAC later through platform decoders. FFmpeg is rejected for size, attack surface and packaging.
+- **Outcome (2026-12-30).** `opus-rs` 0.1.42 failed one official vector, so libopus is used. See spikes/S3.
 - **Consequences.** A known FLAC gap may exist for 32-bit stereo until fixed upstream; S3 checks it in Phase 2.
 - **Reversibility.** High: one decoder trait in `rove-audio`. **Status.** Accepted 2026-12-29.
 

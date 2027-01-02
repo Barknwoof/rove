@@ -1,6 +1,6 @@
 # S3: does stock Symphonia 0.6.1 decode FLAC exactly
 
-**Verdict for FLAC: yes, with one exception. The Opus half of S3 is not done, so S3 is not closed.**
+**Verdict for FLAC: yes, with one exception. For Opus, `opus-rs` does not pass the official vectors, so Rove uses libopus.**
 
 ## Method
 `tools/fixtures/flac.py` writes 13 files of 6,000 frames with the `flac` 1.4.3 and `ffmpeg` encoders: 8, 16, 24 and
@@ -28,5 +28,17 @@ encoder chose. That does not show that every file from `flac` will.
 A web search on 2026-12-29 found no Symphonia issue for either fault. **Neither is reported yet.**
 
 ## Not covered
-- `opus-rs` against the official Opus test vectors.
-- The owner's own files, and block sizes or predictor shapes that neither encoder produced.
+
+
+## Opus
+Run on 2026-12-30 against the official vectors of RFC 8251 (`opus_testvectors-rfc8251.tar.gz` from opus-codec.org),
+scored with `opus_compare`, at 48 kHz, 16-bit, stereo and mono.
+
+| Decoder | Result |
+|---|---|
+| `opus-rs` 0.1.42 | **Does not pass.** Vector 07 fails (stereo and mono; a stretch of about 0.2 s differs from libopus). Vectors 08 and 09 pass with low scores (7 and 43 in stereo). The other nine score 96 to 100. Its final range was right for every packet |
+| libopus (built from the source in the `audiopus_sys` 0.2.2 crate) | All 12 pass in stereo and mono: 99.8 to 100 in stereo, 96 or more in mono |
+
+**Verdict: Rove uses libopus**, as TD-007 says for this case, through `symphonia-adapter-libopus` and `opusic-sys`, which
+build it from source with CMake. Both licences (MIT or Apache-2.0, BSD-3-Clause) allow an App Store release. The vectors
+were not run through Rove's own Ogg reading; a test compares one file with what libopus alone makes of it.

@@ -4,6 +4,10 @@ A cross-platform music player for local files and self-hosted servers, built aro
 
 **Status: early foundation work. There is no usable app yet.** See [project status](docs/PROJECT_STATUS.md).
 
+## Building
+Besides Rust and a C compiler, the build needs [CMake](https://cmake.org/download/), which compiles the Opus decoder
+(on macOS: `brew install cmake`). Run the desktop app with `cargo run --release -p rove-desktop`.
+
 | Document | What it covers |
 |---|---|
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | Crates, provider contract, audio engine, database |

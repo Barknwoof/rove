@@ -22,7 +22,10 @@ final class ShellTests: XCTestCase {
         for _ in 0..<5 where !about.isHittable { app.swipeUp() }
         about.tap()
         let format = NSPredicate(format: "label BEGINSWITH %@", "Library format")
-        XCTAssertTrue(app.staticTexts.matching(format).firstMatch.waitForExistence(timeout: 30))
+        let answer = app.staticTexts.matching(format).firstMatch
+        // This tap can be lost as well. If only the page is slow, "About" is now its title and a tap does nothing.
+        if !answer.waitForExistence(timeout: 10), about.isHittable { about.tap() }
+        XCTAssertTrue(answer.waitForExistence(timeout: 30))
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "About"
         screenshot.lifetime = .keepAlways
