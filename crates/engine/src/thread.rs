@@ -4,35 +4,45 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use rove_audio::{Granted, OutputBackend, PcmFormat};
 
-use crate::{Command, Event, Open, Player};
+use crate::{Command, Event, Listen, Open, Player};
 
-/// How long the thread sleeps between steps. The ring holds half a second.
 /// The shape a device was opened in, and what it says about itself.
 type Opened = (PcmFormat, Option<Granted>);
 
+/// How long the thread sleeps between steps. The ring holds half a second.
 const STEP: Duration = Duration::from_millis(10);
 
 /// A handle to the playback thread. Dropping it stops playback.
 pub struct Engine<T> {
-    commands: Option<Sender<Command<T>>>,
+    /// `None` after closing. Dropping the sender is the stop signal.
+    commands: Mutex<Option<Sender<Command<T>>>>,
     position_ms: Arc<AtomicU64>,
     current: Arc<Mutex<Option<T>>>,
     output: Arc<Mutex<Option<Opened>>>,
-    thread: Option<JoinHandle<()>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+/// What the playback thread tells. Both end when the engine is closed.
+pub struct Told<T> {
+    pub events: Receiver<Event>,
+    /// Each track that was heard, once it no longer is.
+    pub listens: Receiver<Listen<T>>,
 }
 
 impl<T: Clone + Send + 'static> Engine<T> {
-    /// Starts the thread. Events arrive on the receiver.
+    /// Starts the thread. `now` says when a listen starts.
     pub fn start(
         backend: Box<dyn OutputBackend>,
         opener: Box<dyn Open<T>>,
-    ) -> std::io::Result<(Self, Receiver<Event>)> {
+        now: Box<dyn Fn() -> SystemTime + Send>,
+    ) -> std::io::Result<(Self, Told<T>)> {
         let (commands, inbox) = channel::<Command<T>>();
         let (outbox, events) = channel();
+        let (history, listens) = channel();
         let position_ms = Arc::new(AtomicU64::new(0));
         let position = Arc::clone(&position_ms);
         let current = Arc::new(Mutex::new(None));
@@ -43,7 +53,7 @@ impl<T: Clone + Send + 'static> Engine<T> {
             .name("rove-playback".to_owned())
             .spawn(move || {
                 // Made here, because the device's stream must stay on one thread.
-                let mut player = Player::new(backend, opener);
+                let mut player = Player::new(backend, opener).with_clock(now);
                 loop {
                     match inbox.recv_timeout(STEP) {
                         Ok(command) => player.handle(command),
@@ -69,21 +79,30 @@ impl<T: Clone + Send + 'static> Engine<T> {
                         // Nobody listening is not a reason to stop the music.
                         let _ = outbox.send(event);
                     }
+                    for listen in player.take_listens() {
+                        let _ = history.send(listen);
+                    }
+                }
+                player.finish();
+                for listen in player.take_listens() {
+                    let _ = history.send(listen);
                 }
             })?;
         let engine = Self {
-            commands: Some(commands),
+            commands: Mutex::new(Some(commands)),
             position_ms,
             current,
             output,
-            thread: Some(thread),
+            thread: Mutex::new(Some(thread)),
         };
-        Ok((engine, events))
+        Ok((engine, Told { events, listens }))
     }
 
     /// Returns `false` if the playback thread has stopped.
     pub fn send(&self, command: Command<T>) -> bool {
         self.commands
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
             .is_some_and(|commands| commands.send(command).is_ok())
     }
@@ -109,11 +128,28 @@ impl<T: Clone + Send + 'static> Engine<T> {
     }
 }
 
-impl<T> Drop for Engine<T> {
-    fn drop(&mut self) {
-        self.commands = None;
-        if let Some(thread) = self.thread.take() {
+impl<T> Engine<T> {
+    /// Carries out the commands already sent, stops playback and waits for the thread. Closing twice is fine.
+    pub fn close(&self) {
+        drop(
+            self.commands
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take(),
+        );
+        let thread = self
+            .thread
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(thread) = thread {
             let _ = thread.join();
         }
+    }
+}
+
+impl<T> Drop for Engine<T> {
+    fn drop(&mut self) {
+        self.close();
     }
 }

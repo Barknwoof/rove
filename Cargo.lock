@@ -4694,6 +4694,7 @@ dependencies = [
  "rove-audio",
  "rove-db",
  "rove-engine",
+ "rove-intel",
  "rove-local",
  "rove-platform",
  "rove-provider",
@@ -4769,6 +4770,15 @@ dependencies = [
  "thiserror 2.0.27",
  "tokio",
  "uniffi",
+]
+
+[[package]]
+name = "rove-intel"
+version = "0.1.0"
+dependencies = [
+ "rove-db",
+ "rove-types",
+ "tempfile",
 ]
 
 [[package]]

@@ -5,13 +5,13 @@
 use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use rove_audio::{
-    Decoder, MediaSource, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, RateChange,
-    Render, Repeat, Resampler,
+    DecodeError, Decoder, MediaSource, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut,
+    RateChange, Render, Repeat, Resampler,
 };
-use rove_engine::{Command, Event, Player};
+use rove_engine::{Command, Ended, Event, Player};
 
 #[derive(Default)]
 struct Device {
@@ -528,4 +528,260 @@ fn another_device_can_be_chosen_while_playing() {
     assert_eq!(device.0.lock().unwrap().opened.len(), opened);
     player.handle(Command::Resume);
     assert_eq!(device.0.lock().unwrap().opened.len(), opened + 1);
+}
+
+/// A player whose clock counts the listens, so that each has its own start.
+fn listening_player() -> (Player<&'static str>, Virtual) {
+    let (player, device) = player();
+    let listens = std::sync::atomic::AtomicU64::new(0);
+    let now = move || {
+        let number = listens.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        UNIX_EPOCH + Duration::from_secs(number)
+    };
+    (player.with_clock(Box::new(now)), device)
+}
+
+/// Each listen as its file, its number, the frames heard at `rate` and how it ended.
+fn listens(player: &mut Player<&'static str>, rate: u32) -> Vec<(&'static str, u64, usize, Ended)> {
+    let found = player.take_listens().into_iter().map(|listen| {
+        let number = listen.started.duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let frames = (listen.heard.as_secs_f64() * f64::from(rate)).round() as usize;
+        (listen.item, number, frames, listen.ended)
+    });
+    found.collect()
+}
+
+fn frames(name: &str, channels: usize) -> usize {
+    decoded(name).len() / channels
+}
+
+/// Lets the device take `buffers` and the player see it.
+fn hear(player: &mut Player<&'static str>, device: &Virtual, buffers: usize) {
+    for _ in 0..buffers {
+        player.tick();
+        device.pull();
+    }
+    player.tick();
+}
+
+#[test]
+fn a_gapless_join_ends_one_listen_and_starts_the_next() {
+    let (mut player, device) = listening_player();
+    play(&mut player, &[FIRST, SECOND]);
+    run(&mut player, &device);
+    let expected = [
+        (FIRST, 0, frames(FIRST, 2), Ended::AtEnd),
+        (SECOND, 1, frames(SECOND, 2), Ended::AtEnd),
+    ];
+    assert_eq!(listens(&mut player, 44_100), expected);
+
+    // The same when both pass between two looks.
+    play(&mut player, &[FIRST, SECOND]);
+    for _ in 0..1000 {
+        player.tick();
+        for _ in 0..100 {
+            device.pull();
+        }
+    }
+    let heard: Vec<usize> = listens(&mut player, 44_100).iter().map(|l| l.2).collect();
+    assert_eq!(heard, [frames(FIRST, 2), frames(SECOND, 2)]);
+}
+
+#[test]
+fn pauses_and_seeks_stay_in_one_listen_and_only_sound_counts() {
+    let (mut player, device) = listening_player();
+    play(&mut player, &[WHOLE]);
+    hear(&mut player, &device, 3);
+    player.handle(Command::Pause);
+    hear(&mut player, &device, 3);
+    player.handle(Command::SeekMs(100));
+    player.handle(Command::Resume);
+    hear(&mut player, &device, 2);
+    // Back to the start, which is also what Previous does later in a track.
+    player.handle(Command::SeekMs(0));
+    run(&mut player, &device);
+    let heard = device.played().len() / 2;
+    assert_eq!(heard, 5 * 128 + frames(WHOLE, 2));
+    assert_eq!(
+        listens(&mut player, 44_100),
+        [(WHOLE, 0, heard, Ended::AtEnd)]
+    );
+}
+
+#[test]
+fn moving_on_is_told_from_going_back_and_stopping() {
+    let (mut player, device) = listening_player();
+    play(&mut player, &[FIRST, SECOND, WHOLE]);
+    hear(&mut player, &device, 2);
+    player.handle(Command::Next);
+    hear(&mut player, &device, 3);
+    player.handle(Command::Previous);
+    hear(&mut player, &device, 1);
+    play(&mut player, &[SECOND, FIRST]);
+    // Passed over before any of it was heard.
+    player.handle(Command::Next);
+    hear(&mut player, &device, 4);
+    player.handle(Command::Stop);
+    play(&mut player, &[WHOLE]);
+    hear(&mut player, &device, 5);
+    player.finish();
+    let expected = [
+        (FIRST, 0, 2 * 128, Ended::MovedOn),
+        (SECOND, 1, 3 * 128, Ended::Stopped),
+        (FIRST, 2, 128, Ended::MovedOn),
+        (FIRST, 3, 4 * 128, Ended::Stopped),
+        (WHOLE, 4, 5 * 128, Ended::Stopped),
+    ];
+    assert_eq!(listens(&mut player, 44_100), expected);
+    player.finish();
+    assert!(player.take_listens().is_empty());
+}
+
+#[test]
+fn a_listen_goes_on_after_the_device_was_lost_or_changed() {
+    let (mut player, device) = listening_player();
+    play(&mut player, &[WHOLE]);
+    hear(&mut player, &device, 4);
+    device.0.lock().unwrap().lost = true;
+    player.tick();
+    player.handle(Command::Resume);
+    hear(&mut player, &device, 4);
+    player.handle(Command::SetDevice(Some("other".to_owned())));
+    assert!(player.take_listens().is_empty());
+    run(&mut player, &device);
+    let heard = device.played().len() / 2;
+    assert_eq!(
+        listens(&mut player, 44_100),
+        [(WHOLE, 0, heard, Ended::AtEnd)]
+    );
+}
+
+#[test]
+fn every_round_of_a_repeated_track_is_a_listen() {
+    let (mut player, device) = listening_player();
+    player.handle(Command::SetRepeat(Repeat::One));
+    play(&mut player, &[FIRST]);
+    hear(&mut player, &device, frames(FIRST, 2) * 5 / 2 / 128);
+    let rounds = listens(&mut player, 44_100);
+    let round = |number| (FIRST, number, frames(FIRST, 2), Ended::AtEnd);
+    assert_eq!(rounds, [round(0), round(1)]);
+}
+
+#[test]
+fn time_heard_is_right_at_another_rate_and_after_reopening() {
+    for rate_change in [RateChange::KeepStream, RateChange::MatchTrack] {
+        let (mut player, device) = listening_player();
+        player.handle(Command::SetRateChange(rate_change));
+        play(&mut player, &[FIRST, HIGH, MONO]);
+        run(&mut player, &device);
+        let found = player.take_listens();
+        let told: Vec<(&str, Ended)> = found.iter().map(|l| (l.item, l.ended)).collect();
+        assert_eq!(
+            told,
+            [
+                (FIRST, Ended::AtEnd),
+                (HIGH, Ended::AtEnd),
+                (MONO, Ended::AtEnd)
+            ]
+        );
+        for (listen, seconds) in found.iter().zip([
+            frames(FIRST, 2) as f64 / 44_100.0,
+            frames(HIGH, 2) as f64 / 96_000.0,
+            frames(MONO, 1) as f64 / 44_100.0,
+        ]) {
+            let apart = (listen.heard.as_secs_f64() - seconds).abs();
+            assert!(apart < 0.001, "{listen:?} is not {seconds} s");
+        }
+    }
+}
+
+#[test]
+fn a_broken_or_missing_file_makes_no_listen() {
+    let (mut player, device) = listening_player();
+    play(&mut player, &["no-such.flac", FIRST]);
+    run(&mut player, &device);
+    assert_eq!(
+        listens(&mut player, 44_100),
+        [(FIRST, 0, frames(FIRST, 2), Ended::AtEnd)]
+    );
+}
+
+/// A file on a disk that fails after a few thousand bytes.
+struct Failing(File, usize);
+
+impl std::io::Read for Failing {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let most = into.len().min(self.1);
+        if most == 0 {
+            return Err(std::io::Error::other("the disk is broken"));
+        }
+        let count = self.0.read(&mut into[..most])?;
+        self.1 -= count;
+        Ok(count)
+    }
+}
+
+impl std::io::Seek for Failing {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.0.seek(to)
+    }
+}
+
+impl MediaSource for Failing {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        self.0.metadata().ok().map(|file| file.len())
+    }
+}
+
+#[test]
+fn a_track_that_breaks_off_does_not_spoil_the_listen_before_it() {
+    let device = Virtual::default();
+    let opener = |name: &&str| -> std::io::Result<Box<dyn MediaSource>> {
+        let file = File::open(path(name))?;
+        Ok(match *name {
+            WHOLE => Box::new(Failing(file, 9_000)),
+            _ => Box::new(file),
+        })
+    };
+    let mut player = Player::new(Box::new(device.clone()), Box::new(opener));
+    // Enough music that decoding meets the fault while an earlier track is heard.
+    let mut items = [FIRST, SECOND].repeat(5);
+    items.push(WHOLE);
+    play(&mut player, &items);
+    let mut events = Vec::new();
+    while !events
+        .iter()
+        .any(|event| matches!(event, Event::Failed(11, DecodeError::Read(_))))
+    {
+        assert!(!events.contains(&Event::Ended), "{events:?}");
+        hear(&mut player, &device, 1);
+        events.extend(player.take_events());
+    }
+    let listens = player.take_listens();
+    assert!(!listens.is_empty());
+    assert!(
+        listens
+            .iter()
+            .all(|listen| listen.item != WHOLE && listen.ended == Ended::AtEnd),
+        "{listens:?}"
+    );
+
+    // Broken off while it is heard itself.
+    play(&mut player, &[WHOLE]);
+    hear(&mut player, &device, 400);
+    let ended: Vec<_> = player
+        .take_listens()
+        .iter()
+        .map(|l| (l.item, l.ended))
+        .collect();
+    assert!(
+        ended
+            .iter()
+            .all(|listen| *listen == (WHOLE, Ended::Stopped)),
+        "{ended:?}"
+    );
 }

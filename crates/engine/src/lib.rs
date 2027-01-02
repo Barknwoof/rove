@@ -4,9 +4,13 @@
 //! [`Engine`] runs one on a thread. Today one thread both takes commands and decodes, and sources are local, so there
 //! are no loader threads yet.
 
+mod command;
+mod listen;
 mod player;
 mod ring;
 mod thread;
 
-pub use player::{Command, Event, Open, Player};
-pub use thread::Engine;
+pub use command::{Command, Event};
+pub use listen::{Ended, Listen};
+pub use player::{Open, Player};
+pub use thread::{Engine, Told};

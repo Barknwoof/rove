@@ -319,3 +319,109 @@ fn a_watched_folder_is_read_when_it_changes() {
     drop(watch);
     rove.close().unwrap();
 }
+
+/// The stored plays in order, each as text.
+fn plays(bench: &Bench) -> Vec<String> {
+    let db = rove_db::Database::open(&bench.folder.path().join("rove.db")).unwrap();
+    let plays = db.read(|conn| {
+        let mut query = conn.prepare(
+            "SELECT format('%s|%s|%s|%s|%d|%d|%s|%d|%s', p.title, p.artist, p.album, p.remote_id,
+               p.completed, p.skipped, p.context, p.started_ms, a.name)
+             FROM play p LEFT JOIN artist a ON a.identity_id = p.artist_identity ORDER BY p.id",
+        )?;
+        let rows = query.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    });
+    plays.unwrap()
+}
+
+#[test]
+fn what_was_heard_goes_into_the_history() {
+    let bench = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    let rove = bench.open();
+    rove.add_music_folder(&copy_of_the_music(folder.path()))
+        .unwrap();
+    let speaker = Speaker::default();
+    let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
+    playback
+        .play(PlayFrom::Albums {
+            order: AlbumOrder::Artist,
+            row: 0,
+        })
+        .unwrap();
+    // The first track plays to its end. The second is skipped for a song from the list.
+    hear(&playback, &speaker, "First Light");
+    bench.clock.advance(Duration::from_secs(5));
+    hear(&playback, &speaker, "Second Wind");
+    bench.clock.advance(Duration::from_secs(5));
+    playback
+        .play(PlayFrom::Songs {
+            order: TrackOrder::Title,
+            row: 2,
+        })
+        .unwrap();
+    hear(&playback, &speaker, "untagged");
+    // Closing stores the track that is playing. It was not skipped.
+    playback.close();
+    playback.close();
+    rove.close().unwrap();
+    assert_eq!(
+        plays(&bench),
+        [
+            "First Light|The Examples|Night Drive|Night Drive/01 one.flac|1|0|album|1000000|The Examples",
+            "Second Wind|The Examples|Night Drive|Night Drive/02 two.flac|0|1|album|1005000|The Examples",
+            "untagged|||untagged.flac|0|0|songs|1010000|",
+        ]
+    );
+}
+
+#[test]
+fn a_restored_queue_keeps_its_origin_and_recording_can_be_turned_off() {
+    let bench = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    let rove = bench.open();
+    rove.add_music_folder(&copy_of_the_music(folder.path()))
+        .unwrap();
+    let mut config = rove.config();
+    config.history.record_plays = false;
+    rove.set_config(config.clone()).unwrap();
+    let speaker = Speaker::default();
+    let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
+    playback
+        .play(PlayFrom::Albums {
+            order: AlbumOrder::Artist,
+            row: 0,
+        })
+        .unwrap();
+    hear(&playback, &speaker, "First Light");
+    drop(playback);
+    config.history.record_plays = true;
+    rove.set_config(config).unwrap();
+    rove.close().unwrap();
+    drop(rove);
+    assert_eq!(plays(&bench), [""; 0]);
+
+    let rove = bench.open();
+    let speaker = Speaker::default();
+    let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
+    playback.restore().unwrap();
+    while playback.now_playing().is_none() {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    playback.toggle_pause();
+    let start = Instant::now();
+    while playback.now_playing().unwrap().position_ms < 50 {
+        assert!(start.elapsed() < Duration::from_secs(10), "no progress");
+        hear(&playback, &speaker, "First Light");
+        if let Some(render) = speaker.0.lock().unwrap().as_mut() {
+            render.render(PcmMut::I32(&mut [0; 64]));
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    drop(playback);
+    rove.close().unwrap();
+    let stored = plays(&bench);
+    assert_eq!(stored.len(), 1);
+    assert!(stored[0].contains("|0|0|album|"), "{stored:?}");
+}

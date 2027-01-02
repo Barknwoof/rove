@@ -14,6 +14,8 @@ pub struct QueueEntry {
     pub remote_id: String,
     pub title: String,
     pub artist: String,
+    /// What it was queued from, for the history.
+    pub context: Option<String>,
 }
 
 /// Where playback is: the entry, counted from 0 in playing order, and how far into it.
@@ -32,8 +34,8 @@ pub fn save(
 ) -> Result<(), DbError> {
     tx.execute("DELETE FROM queue_item", [])?;
     let mut insert = tx.prepare_cached(
-        "INSERT INTO queue_item(entry_id, play_order, original_order, source_uid, remote_id, title, artist)
-         VALUES (?1, ?1, ?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO queue_item(entry_id, play_order, original_order, source_uid, remote_id, title, artist, context)
+         VALUES (?1, ?1, ?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     for (at, entry) in (0_i64..).zip(entries) {
         insert.execute(params![
@@ -41,7 +43,8 @@ pub fn save(
             entry.source,
             entry.remote_id,
             entry.title,
-            entry.artist
+            entry.artist,
+            entry.context
         ])?;
     }
     save_place(tx, place, now_ms)
@@ -73,7 +76,7 @@ pub fn load(conn: &Connection) -> Result<Option<(Vec<QueueEntry>, Place)>, DbErr
         return Ok(None);
     };
     let mut query = conn.prepare_cached(
-        "SELECT source_uid, remote_id, title, artist FROM queue_item ORDER BY play_order",
+        "SELECT source_uid, remote_id, title, artist, context FROM queue_item ORDER BY play_order",
     )?;
     let entries = query
         .query_map([], |row| {
@@ -82,6 +85,7 @@ pub fn load(conn: &Connection) -> Result<Option<(Vec<QueueEntry>, Place)>, DbErr
                 remote_id: row.get(1)?,
                 title: row.get(2)?,
                 artist: row.get(3)?,
+                context: row.get(4)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
