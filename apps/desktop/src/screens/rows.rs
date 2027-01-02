@@ -4,16 +4,19 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use rove_app::{
-    AlbumRow, ArtistRow, PageAnswer, PlaylistRow, TrackRow, ViewId, ViewInfo, ViewRows,
+    AlbumRow, ArtistRow, MixRow, PageAnswer, PlaylistRow, TrackRow, ViewId, ViewInfo, ViewRows,
 };
 use rove_types::{ArtworkRef, ItemKey, ItemKind, RoveError, SourceId};
-use slint::{Image, Model, ModelNotify, ModelTracker};
+use slint::{Image, Model, ModelNotify, ModelTracker, SharedString};
 
 use super::Spawn;
 use super::covers::Covers;
 use super::pages::{PAGE, Pages, Request};
 use crate::core::Core;
 use crate::ui::RowData;
+
+/// Gives the title of a mix and a line about it.
+pub(super) type Words = Box<dyn Fn(&MixRow) -> (SharedString, SharedString)>;
 
 pub struct PagedRows {
     core: Rc<Core>,
@@ -24,6 +27,7 @@ pub struct PagedRows {
     notify: ModelNotify,
     /// Told after each read whether it failed.
     report: Box<dyn Fn(bool)>,
+    words: Words,
     me: Weak<Self>,
 }
 
@@ -35,6 +39,7 @@ impl PagedRows {
         spawn: Spawn,
         view: ViewInfo,
         report: impl Fn(bool) + 'static,
+        words: Words,
     ) -> Rc<Self> {
         Rc::new_cyclic(|me| Self {
             core,
@@ -44,6 +49,7 @@ impl PagedRows {
             pages: RefCell::new(Pages::new(view.version, view.total)),
             notify: ModelNotify::default(),
             report: Box::new(report),
+            words,
             me: me.clone(),
         })
     }
@@ -77,7 +83,7 @@ impl PagedRows {
         (self.report)(answer.is_err());
         match answer {
             Ok(PageAnswer::Page(page)) => {
-                let rows = row_data(page.rows);
+                let rows = row_data(page.rows, &self.words);
                 let count = rows.len();
                 let (before, first) = {
                     let mut pages = self.pages.borrow_mut();
@@ -206,14 +212,13 @@ impl Model for FoundRows {
     }
 }
 
-fn row_data(rows: ViewRows) -> Vec<Row> {
+fn row_data(rows: ViewRows, words: &Words) -> Vec<Row> {
     match rows {
         ViewRows::Tracks(rows) => rows.into_iter().map(track).collect(),
         ViewRows::Albums(rows) => rows.into_iter().map(album).collect(),
         ViewRows::Artists(rows) => rows.into_iter().map(artist).collect(),
         ViewRows::Playlists(rows) => rows.into_iter().map(playlist).collect(),
-        // They have a screen of their own.
-        ViewRows::Mixes(_) => Vec::new(),
+        ViewRows::Mixes(rows) => rows.into_iter().map(|row| mix(row, words)).collect(),
     }
 }
 
@@ -278,6 +283,24 @@ pub(super) fn playlist(row: PlaylistRow) -> Row {
         id: row.id,
         data,
         artwork: row.artwork,
+    }
+}
+
+fn mix(row: MixRow, words: &Words) -> Row {
+    let (title, detail) = words(&row);
+    let data = RowData {
+        loaded: true,
+        title,
+        // The list shows the number of songs instead, and the heading shows this.
+        artist: detail,
+        is_playlist: true,
+        songs: i32::try_from(row.track_count).unwrap_or(i32::MAX),
+        ..RowData::default()
+    };
+    Row {
+        id: row.id,
+        data,
+        artwork: row.artwork.into_iter().next(),
     }
 }
 

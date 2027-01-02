@@ -1,0 +1,35 @@
+// What a playlist that Rove makes is about. The same kinds as in rove-app.
+export enum MixKind {
+    for-you, on-repeat, discovery, recently-added, forgotten-favourites, most-played, unfinished-albums, random-albums,
+    artist, genre, decade,
+}
+
+// The words for the playlists that Rove makes. The program asks for them (src/screens/mixes.rs).
+export global Mixes {
+    // `subject` is the name of an artist or genre, and `year` the first of a decade.
+    public pure function title(kind: MixKind, subject: string, year: int) -> string {
+        if (kind == MixKind.for-you) { return @tr("For you"); }
+        if (kind == MixKind.on-repeat) { return @tr("On repeat"); }
+        if (kind == MixKind.discovery) { return @tr("Not heard yet"); }
+        if (kind == MixKind.recently-added) { return @tr("New in your library"); }
+        if (kind == MixKind.forgotten-favourites) { return @tr("Forgotten favourites"); }
+        if (kind == MixKind.most-played) { return @tr("Most played"); }
+        if (kind == MixKind.unfinished-albums) { return @tr("Unfinished albums"); }
+        if (kind == MixKind.random-albums) { return @tr("Random albums"); }
+        if (kind == MixKind.decade) { return @tr("The {0}s", year); }
+        return @tr("{0} mix", subject);
+    }
+
+    public pure function detail(kind: MixKind, subject: string) -> string {
+        if (kind == MixKind.for-you) { return @tr("Songs you like, and others near them"); }
+        if (kind == MixKind.on-repeat) { return @tr("What you played most in the last 30 days"); }
+        if (kind == MixKind.discovery) { return @tr("Songs you have not played in Rove, near what you like"); }
+        if (kind == MixKind.recently-added) { return @tr("Added in the last 90 days"); }
+        if (kind == MixKind.forgotten-favourites) { return @tr("Songs you liked and have not played for half a year"); }
+        if (kind == MixKind.most-played) { return @tr("What you played to the end most often"); }
+        if (kind == MixKind.unfinished-albums) { return @tr("Albums you started and did not finish"); }
+        if (kind == MixKind.random-albums) { return @tr("Whole albums, others every day"); }
+        if (kind == MixKind.artist) { return @tr("{0} and songs like theirs", subject); }
+        return @tr("Other songs every day");
+    }
+}

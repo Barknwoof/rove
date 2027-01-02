@@ -186,3 +186,38 @@ fn a_list_that_cannot_be_read_says_so() {
     go(&window, Section::Songs);
     assert!(has_label(&window, "This list could not be read"));
 }
+
+#[test]
+fn a_mix_is_named_opens_and_cannot_be_changed() {
+    let window = open();
+    let core = &window.core();
+    let source = add_source(core);
+    add_tracks(core, &source, 0, 40);
+    core.rove().refresh_mixes().unwrap();
+    library_changed(&window);
+    go(&window, Section::Discovery);
+    assert!(has_label(&window, "1 playlist"));
+    let catalogue = window.global::<Catalogue>();
+    let titles = || {
+        let _ = catalogue.get_rows().iter().count();
+        settle();
+        let rows = catalogue.get_rows();
+        rows.iter().map(|row| row.title).collect::<Vec<_>>()
+    };
+    assert_eq!(titles(), ["The 1990s"]);
+    let labels: Vec<_> = rows(&window)
+        .iter()
+        .map(ElementHandle::accessible_label)
+        .collect();
+    assert_eq!(labels, [Some("The 1990s, 40 songs".into())]);
+    catalogue.invoke_open(0);
+    settle();
+    assert_eq!(catalogue.get_inside_title(), "The 1990s");
+    assert_eq!(catalogue.get_inside_detail(), "Other songs every day");
+    assert!(has_label(&window, "Back to Discovery"));
+    assert_eq!(titles().len(), 40);
+    assert!(!catalogue.get_can_change());
+    catalogue.invoke_back(Section::Discovery);
+    settle();
+    assert_eq!(titles(), ["The 1990s"]);
+}

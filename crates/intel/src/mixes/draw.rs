@@ -51,9 +51,10 @@ impl Lots {
 
 /// Takes `want` items from the front, at most `cap` with the same key. If that gives fewer than `least`, the cap is
 /// raised until it is enough, because a library can have few artists.
+/// Items without a key are not counted.
 pub(super) fn take<T: Clone, K: Hash + Eq>(
     items: &[T],
-    key: impl Fn(&T) -> K,
+    key: impl Fn(&T) -> Option<K>,
     mut cap: usize,
     least: usize,
     want: usize,
@@ -61,7 +62,10 @@ pub(super) fn take<T: Clone, K: Hash + Eq>(
     loop {
         let mut counts: HashMap<K, usize> = HashMap::new();
         let allowed = items.iter().filter(|item| {
-            let count = counts.entry(key(item)).or_default();
+            let Some(key) = key(item) else {
+                return true;
+            };
+            let count = counts.entry(key).or_default();
             *count += 1;
             *count <= cap
         });
@@ -134,10 +138,11 @@ mod tests {
     #[test]
     fn the_cap_gives_way_only_when_there_is_too_little() {
         let items = [1, 1, 1, 2, 2, 3];
-        assert_eq!(take(&items, |n| *n, 1, 3, 9), [1, 2, 3]);
-        assert_eq!(take(&items, |n| *n, 1, 5, 9), [1, 1, 2, 2, 3]);
-        assert_eq!(take(&items, |n| *n, 1, 50, 9), items);
-        assert_eq!(take(&items, |n| *n, 5, 1, 2), [1, 1]);
+        assert_eq!(take(&items, |n| Some(*n), 1, 3, 9), [1, 2, 3]);
+        assert_eq!(take(&items, |n| Some(*n), 1, 5, 9), [1, 1, 2, 2, 3]);
+        assert_eq!(take(&items, |n| Some(*n), 1, 50, 9), items);
+        assert_eq!(take(&items, |n| Some(*n), 5, 1, 2), [1, 1]);
+        assert_eq!(take(&items, |_| None::<u8>, 1, 1, 9), items);
     }
 
     #[test]

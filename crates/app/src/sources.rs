@@ -138,6 +138,7 @@ impl Rove {
         })?;
         self.providers.remove(id);
         self.covers.forget(id);
+        self.downloads.forget(id);
         tracing::info!(source = %id, "source removed");
         self.events.send(Event::SourcesChanged);
         Ok(self.discard_optional(old))

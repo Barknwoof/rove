@@ -9,6 +9,7 @@ use slint::{ComponentHandle as _, Model as _, ModelRc, SharedString};
 
 use super::Spawn;
 use super::covers::Covers;
+use super::mixes;
 use super::player;
 use super::rows::{PagedRows, track_of};
 use crate::core::Core;
@@ -66,6 +67,8 @@ pub(super) enum What {
     Album(i64),
     Artist(i64),
     Playlist(i64),
+    /// A playlist that Rove made.
+    Mix(i64),
 }
 
 impl What {
@@ -75,6 +78,7 @@ impl What {
             Self::Album(_) => Section::Albums,
             Self::Artist(_) => Section::Artists,
             Self::Playlist(_) => Section::Playlists,
+            Self::Mix(_) => Section::Discovery,
         }
     }
 
@@ -82,7 +86,7 @@ impl What {
         match self {
             Self::Album(id) => ViewKind::AlbumTracks(id),
             Self::Artist(id) => ViewKind::ArtistAlbums(id),
-            Self::Playlist(id) => ViewKind::PlaylistTracks(id),
+            Self::Playlist(id) | Self::Mix(id) => ViewKind::PlaylistTracks(id),
         }
     }
 }
@@ -92,7 +96,7 @@ fn rows_of(view: ViewKind) -> Rows {
         ViewKind::Tracks(_) | ViewKind::AlbumTracks(_) | ViewKind::PlaylistTracks(_) => Rows::Songs,
         ViewKind::Albums(_) | ViewKind::ArtistAlbums(_) => Rows::Albums,
         ViewKind::Artists => Rows::Artists,
-        ViewKind::Playlists => Rows::Playlists,
+        ViewKind::Playlists | ViewKind::Mixes => Rows::Playlists,
     }
 }
 
@@ -110,6 +114,7 @@ fn kind(section: Section) -> Option<ViewKind> {
         Section::Albums => Some(ViewKind::Albums(AlbumOrder::Artist)),
         Section::Artists => Some(ViewKind::Artists),
         Section::Playlists => Some(ViewKind::Playlists),
+        Section::Discovery => Some(ViewKind::Mixes),
         _ => song_order(section).map(ViewKind::Tracks),
     }
 }
@@ -174,7 +179,7 @@ impl Library {
                 let what = library.inside.borrow().last().map(|inside| inside.what);
                 let from = match what {
                     Some(What::Album(id)) => PlayFrom::Album { id, row },
-                    Some(What::Playlist(id)) => PlayFrom::Playlist { id, row },
+                    Some(What::Playlist(id) | What::Mix(id)) => PlayFrom::Playlist { id, row },
                     Some(What::Artist(_)) | None => return,
                 };
                 player::play(&library.core, library.spawn, from);
@@ -261,15 +266,17 @@ impl Library {
         let Some((id, data)) = named else {
             return;
         };
+        let section = window.global::<Sections>().get_current();
         let what = match window.global::<Catalogue>().get_shown() {
             Rows::Albums => What::Album(id),
             Rows::Artists => What::Artist(id),
+            Rows::Playlists if section == Section::Discovery => What::Mix(id),
             Rows::Playlists => What::Playlist(id),
             Rows::Songs => return,
         };
         let mut inside = self.inside.borrow().clone();
         inside.push(Inside::new(what, data, i32::try_from(row).unwrap_or(-1)));
-        self.show(window.global::<Sections>().get_current(), inside, -1);
+        self.show(section, inside, -1);
         if let What::Playlist(id) = what {
             let refreshed = self.core.refresh_playlist(id);
             (self.spawn)(Box::pin(async move {
@@ -410,6 +417,7 @@ impl Library {
             match opened {
                 Ok(view) => {
                     let report = me.me.clone();
+                    let named_by = me.window.clone();
                     let rows = PagedRows::new(
                         Rc::clone(&me.core),
                         Rc::clone(&me.covers),
@@ -420,6 +428,11 @@ impl Library {
                                 library.report(failed);
                             }
                         },
+                        Box::new(move |mix| {
+                            let window = named_by.upgrade();
+                            window
+                                .map_or_else(Default::default, |window| mixes::words(&window, mix))
+                        }),
                     );
                     if let Some(window) = me.window.upgrade() {
                         let catalogue = window.global::<Catalogue>();
