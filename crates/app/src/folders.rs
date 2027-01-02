@@ -89,6 +89,9 @@ impl Rove {
     }
 
     pub(crate) fn read_folder(&self, id: &SourceId, root: &Path) -> Result<FolderScan, RoveError> {
+        // One reading at a time, so that an older one is never stored after a newer one.
+        let turn = self.turns.of(id);
+        let _turn = turn.blocking_lock();
         let scan = rove_local::scan(id, root).map_err(|error| RoveError::Storage {
             kind: StorageErrorKind::Io,
             // Only the kind, because the message may name a folder.

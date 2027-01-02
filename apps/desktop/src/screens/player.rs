@@ -299,13 +299,12 @@ async fn watch(core: &Core) {
 fn rescan(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
     let player = window.global::<Player>();
     player.set_folder(FolderState::Reading);
-    let read = core.rescan_music_folders();
     let window = window.as_weak();
     let core = Rc::clone(core);
     spawn(Box::pin(async move {
-        let read = read.await;
-        // Also after a failure, which may be of one folder among several.
+        // First, so that a change during the reading is not missed.
         watch(&core).await;
+        let read = core.rescan_music_folders().await;
         let Some(window) = window.upgrade() else {
             return;
         };

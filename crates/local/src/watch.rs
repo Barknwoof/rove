@@ -1,6 +1,6 @@
 //! Tells when something in a folder of music changed.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
@@ -15,7 +15,24 @@ const AT_LATEST: Duration = Duration::from_secs(30);
 /// Watching goes on until this is dropped.
 pub struct Watch {
     /// Dropping it closes the channel, which ends the thread.
-    _watcher: RecommendedWatcher,
+    watcher: RecommendedWatcher,
+    root: PathBuf,
+}
+
+impl Watch {
+    /// Watches the folder that is there now. The system forgets a folder that was away, such as one on a drive that was
+    /// unplugged, and does not always say so.
+    pub fn renew(&mut self) -> std::io::Result<()> {
+        // Fails if the watch is gone already.
+        let _ = self.watcher.unwatch(&self.root);
+        start(&mut self.watcher, &self.root)
+    }
+}
+
+fn start(watcher: &mut RecommendedWatcher, root: &Path) -> std::io::Result<()> {
+    watcher
+        .watch(root, RecursiveMode::Recursive)
+        .map_err(std::io::Error::other)
 }
 
 /// Calls `changed`, on a thread of its own, after files under `root` were added, changed, moved or removed.
@@ -32,9 +49,7 @@ pub fn watch(root: &Path, mut changed: impl FnMut() + Send + 'static) -> std::io
         }
     })
     .map_err(std::io::Error::other)?;
-    watcher
-        .watch(root, RecursiveMode::Recursive)
-        .map_err(std::io::Error::other)?;
+    start(&mut watcher, root)?;
     std::thread::Builder::new()
         .name("rove-watch".to_owned())
         .spawn(move || {
@@ -45,7 +60,10 @@ pub fn watch(root: &Path, mut changed: impl FnMut() + Send + 'static) -> std::io
                 changed();
             }
         })?;
-    Ok(Watch { _watcher: watcher })
+    Ok(Watch {
+        watcher,
+        root: root.to_owned(),
+    })
 }
 
 /// Waits until no more is coming. `false` when watching has ended meanwhile.

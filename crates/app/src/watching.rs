@@ -28,14 +28,20 @@ impl FolderWatch {
         lock(&self.watched).clear();
     }
 
-    /// Watches every folder that was added and is not watched yet. Call it after adding one. A folder that cannot
-    /// be watched is still read at each start.
+    /// Watches every folder that was added, also one that was away since the last call. Call it after adding one. A
+    /// folder that cannot be watched is still read at each start.
     pub fn refresh(&self) -> Result<(), RoveError> {
         let sources = self.rove.sources()?;
         let mut watched = lock(&self.watched);
         watched.retain(|id, _| sources.iter().any(|source| source.id == *id));
         for source in sources {
-            if source.kind != LOCAL || watched.contains_key(&source.id) {
+            if source.kind != LOCAL {
+                continue;
+            }
+            if let Some(watch) = watched.get_mut(&source.id) {
+                if let Err(error) = watch.renew() {
+                    not_watched(&source.id, &error);
+                }
                 continue;
             }
             let Some(root) = root_of(&source.config_json) else {
@@ -55,12 +61,14 @@ impl FolderWatch {
                 Ok(watch) => {
                     watched.insert(source.id, watch);
                 }
-                Err(error) => {
-                    // Only the kind, because the message may name a folder.
-                    tracing::warn!(source = %source.id, kind = %error.kind(), "a folder cannot be watched");
-                }
+                Err(error) => not_watched(&source.id, &error),
             }
         }
         Ok(())
     }
+}
+
+fn not_watched(source: &SourceId, error: &std::io::Error) {
+    // Only the kind, because the message may name a folder.
+    tracing::warn!(%source, kind = %error.kind(), "a folder cannot be watched");
 }

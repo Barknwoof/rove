@@ -38,6 +38,17 @@ fn count(rove: &Rove, kind: ViewKind) -> u32 {
     view.total
 }
 
+fn until_songs_are(rove: &Rove, want: u32) {
+    let start = Instant::now();
+    while count(rove, ViewKind::Tracks(TrackOrder::Title)) != want {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "not {want} songs"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn a_folder_is_read_and_read_again() {
     let bench = Bench::new();
@@ -342,25 +353,77 @@ fn a_watched_folder_is_read_when_it_changes() {
     let watch = rove_app::FolderWatch::new(Arc::clone(&rove));
     watch.refresh().unwrap();
 
-    let songs = |want: u32| {
-        let start = Instant::now();
-        while count(&rove, ViewKind::Tracks(TrackOrder::Title)) != want {
-            assert!(
-                start.elapsed() < Duration::from_secs(20),
-                "not {want} songs"
-            );
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    };
     std::fs::copy(
         music.join("untagged.flac"),
         music.join("Night Drive/more.flac"),
     )
     .unwrap();
-    songs(4);
+    until_songs_are(&rove, 4);
     std::fs::remove_file(music.join("untagged.flac")).unwrap();
-    songs(3);
+    until_songs_are(&rove, 3);
     drop(watch);
+    rove.close().unwrap();
+}
+
+#[test]
+fn a_folder_that_was_away_is_watched_again() {
+    let bench = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    let music = copy_of_the_music(folder.path());
+    let rove = bench.open();
+    rove.add_music_folder(&music).unwrap();
+    let watch = rove_app::FolderWatch::new(Arc::clone(&rove));
+    watch.refresh().unwrap();
+
+    std::fs::remove_dir_all(&music).unwrap();
+    // So that the old watch has told of it.
+    std::thread::sleep(Duration::from_secs(3));
+    copy_of_the_music(folder.path());
+    watch.refresh().unwrap();
+    std::fs::remove_file(music.join("untagged.flac")).unwrap();
+    until_songs_are(&rove, 2);
+    // Folders in it are watched too.
+    std::fs::remove_file(music.join("Night Drive/02 two.flac")).unwrap();
+    until_songs_are(&rove, 1);
+    drop(watch);
+    rove.close().unwrap();
+}
+
+/// A named pipe holds the first reading, which has already listed the files.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_older_reading_does_not_undo_a_newer_one() {
+    use std::os::unix::fs::OpenOptionsExt;
+    const O_NONBLOCK: i32 = 0o4000;
+
+    let bench = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    let music = copy_of_the_music(folder.path());
+    let rove = bench.open();
+    rove.add_music_folder(&music).unwrap();
+    let pipe = music.join("0.flac");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+
+    let first = rove.run_blocking(Rove::rescan_music_folders);
+    let start = Instant::now();
+    // Opening it works only once the reading has come to it.
+    let held = loop {
+        let mut options = std::fs::OpenOptions::new();
+        match options.write(true).custom_flags(O_NONBLOCK).open(&pipe) {
+            Ok(held) => break held,
+            Err(_) => assert!(start.elapsed() < Duration::from_secs(20)),
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    std::fs::remove_file(&pipe).unwrap();
+    std::fs::copy(music.join("untagged.flac"), music.join("new.flac")).unwrap();
+    let second = rove.run_blocking(Rove::rescan_music_folders);
+    std::thread::sleep(Duration::from_millis(500));
+    drop(held);
+    wait(first).unwrap();
+    wait(second).unwrap();
+    assert_eq!(count(&rove, ViewKind::Tracks(TrackOrder::Title)), 4);
     rove.close().unwrap();
 }
 
