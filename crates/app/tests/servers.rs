@@ -12,7 +12,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use common::{Bench, PATIENCE, wait};
-use rove_app::{NowPlaying, PlayFrom, PlayProblem, Playback, Rove, Synced, TrackOrder, ViewKind};
+use rove_app::{
+    NowPlaying, PlayFrom, PlayProblem, Playback, Rove, Synced, TrackOrder, ViewKind, Wanted,
+};
 use rove_types::{ErrorKind, RoveError};
 use server::Server;
 use speaker::{Speaker, hear};
@@ -36,7 +38,7 @@ fn a_server_is_added_and_read_also_after_a_restart() {
     let source = &rove.sources().unwrap()[0];
     assert_eq!((&source.id, &*source.name), (&id, "Home"));
     assert!(source.has_credential);
-    let synced = wait(rove.sync_source(rove.new_operation(), id.clone())).unwrap();
+    let synced = wait(rove.sync_source(rove.new_operation(), id.clone(), Wanted::News)).unwrap();
     let all = Synced {
         tracks: 2,
         albums: 1,
@@ -50,7 +52,7 @@ fn a_server_is_added_and_read_also_after_a_restart() {
     // The login comes from the secret store now.
     let rove = bench.open();
     server.drop_last_song();
-    wait(rove.sync_source(rove.new_operation(), id)).unwrap();
+    wait(rove.sync_source(rove.new_operation(), id, Wanted::News)).unwrap();
     assert_eq!(tracks(&rove), 1);
     rove.close().unwrap();
     for file in std::fs::read_dir(bench.folder.path()).unwrap() {
@@ -115,7 +117,7 @@ fn a_login_that_is_gone_is_reported_without_asking_the_server() {
     drop(rove);
     bench.secrets.items.lock().unwrap().clear();
     let rove = bench.open();
-    let error = wait(rove.sync_source(rove.new_operation(), id)).unwrap_err();
+    let error = wait(rove.sync_source(rove.new_operation(), id, Wanted::News)).unwrap_err();
     assert_eq!(error, RoveError::NotFound { what: "login" });
     assert_eq!(server.sign_ins(), 1);
 }
@@ -127,14 +129,14 @@ fn two_runs_for_one_server_do_not_mix() {
     let rove = bench.open();
     let id = wait(rove.add_server(rove.new_operation(), server.login(PASSWORD))).unwrap();
     let (first, second) = wait(async {
-        let first = rove.sync_source(rove.new_operation(), id.clone());
-        let second = rove.sync_source(rove.new_operation(), id.clone());
+        let first = rove.sync_source(rove.new_operation(), id.clone(), Wanted::News);
+        let second = rove.sync_source(rove.new_operation(), id.clone(), Wanted::News);
         (first.await, second.await)
     });
     // Either they overlapped and one was turned away, or they ran one after the other.
     assert!(first.is_ok() || second.is_ok(), "{first:?} {second:?}");
     assert_eq!(tracks(&rove), 2);
-    wait(rove.sync_source(rove.new_operation(), id)).unwrap();
+    wait(rove.sync_source(rove.new_operation(), id, Wanted::News)).unwrap();
 }
 
 fn songs(row: u32) -> PlayFrom {
@@ -161,7 +163,7 @@ fn songs_of_a_server_play_and_come_back_after_a_restart() {
     let server = Server::start(&["flac-16-2-44100.flac"; 3]);
     let rove = bench.open();
     let id = wait(rove.add_server(rove.new_operation(), server.login(PASSWORD))).unwrap();
-    wait(rove.sync_source(rove.new_operation(), id)).unwrap();
+    wait(rove.sync_source(rove.new_operation(), id, Wanted::News)).unwrap();
     let speaker = Speaker::default();
     let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
     playback.play(songs(0)).unwrap();
@@ -195,7 +197,7 @@ fn a_server_that_is_away_pauses_playback_and_a_refusal_is_told_apart() {
     let server = Server::start(&["flac-16-2-44100.flac"; 2]);
     let rove = bench.open();
     let id = wait(rove.add_server(rove.new_operation(), server.login(PASSWORD))).unwrap();
-    wait(rove.sync_source(rove.new_operation(), id)).unwrap();
+    wait(rove.sync_source(rove.new_operation(), id, Wanted::News)).unwrap();
     let speaker = Speaker::default();
     let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
 

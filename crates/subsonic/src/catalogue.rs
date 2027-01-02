@@ -1,6 +1,9 @@
 //! Reading the whole library.
 //!
-//! The API has no list of changes, so every run is a full scan. See docs/PROJECT_STATUS.md.
+//! The API has no list of changes, so a run is a full scan, or nothing if the server has not scanned its own folders
+//! since the last one. See docs/PROJECT_STATUS.md.
+
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use futures_util::{StreamExt, stream};
 use rove_provider::{
@@ -9,9 +12,10 @@ use rove_provider::{
 use rove_types::{ArtworkRef, Item, ItemKey, ItemKind};
 
 use crate::SubsonicProvider;
-use crate::cursor::{Place, Step};
+use crate::cursor::{Mark, Place, Step};
 use crate::map;
 use crate::stream::FileStream;
+use crate::time::parse_ms;
 use crate::wire;
 
 /// The most that the API allows for a list of albums. Used for every page.
@@ -19,6 +23,8 @@ const MAX_PAGE: u32 = 500;
 /// Albums that the walk asks for at the same time. `rove-net` allows four connections, and one of
 /// them should stay free for the music.
 const WALK_TOGETHER: usize = 3;
+/// A server's scan says nothing about stars and ratings, or about play counts. So everything is read again after a day.
+const TRUST_MARK_MS: i64 = 24 * 60 * 60 * 1000;
 const MAX_ARTWORK_BYTES: u64 = 32 * 1024 * 1024;
 
 /// One page: its items, and where the next one starts. Empty at the end of a step.
@@ -50,10 +56,23 @@ impl SubsonicProvider {
         limit: u32,
     ) -> Result<ChangeBatch, ProviderError> {
         let place = after.as_ref().and_then(Place::parse);
-        let mut place = match place.filter(|place| place.step != Step::End) {
-            Some(place) => place,
-            None if self.client.server().await?.open_subsonic => Place::start_of(Step::Artists),
-            None => Place::start_of(Step::WalkArtists),
+        let mut place = match place {
+            Some(place) if place.step != Step::End => place,
+            ended => {
+                let first = match self.client.server().await?.open_subsonic {
+                    true => Step::Artists,
+                    false => Step::WalkArtists,
+                };
+                // Taken before the scan: what changes during it counts as new the next time.
+                let mark = self.mark().await?;
+                if let Some(ended) = ended.filter(|ended| is_current(ended, mark.as_ref())) {
+                    return Ok(ChangeBatch {
+                        scan: ScanKind::Incremental,
+                        ..batch(Vec::new(), &ended)
+                    });
+                }
+                Place::start_of(first, mark)
+            }
         };
         loop {
             let page = match place.step {
@@ -64,7 +83,7 @@ impl SubsonicProvider {
             };
             // Servers may give less than was asked for, so only an empty page is the end.
             if page.received == 0 {
-                place = Place::start_of(match place.step {
+                let next = match place.step {
                     Step::Artists => Step::Albums,
                     Step::Albums => Step::Songs,
                     // No songs at all: perhaps the server does not know the empty search after all.
@@ -72,11 +91,12 @@ impl SubsonicProvider {
                     Step::Songs if place.offset == 0 => Step::WalkArtists,
                     Step::WalkArtists => Step::WalkAlbums,
                     _ => Step::End,
-                });
+                };
+                place = Place::start_of(next, place.mark);
                 continue;
             }
             if place.step == Step::WalkArtists {
-                let next = Place::start_of(Step::WalkAlbums);
+                let next = Place::start_of(Step::WalkAlbums, place.mark);
                 return Ok(batch(page.items, &next));
             }
             if !page.first.is_empty() && page.first == place.last_first {
@@ -86,6 +106,36 @@ impl SubsonicProvider {
             place.last_first = page.first;
             return Ok(batch(page.items, &place));
         }
+    }
+
+    /// `None` if the server does not tell when it scanned its folders, or is doing so now.
+    async fn mark(&self) -> Result<Option<Mark>, ProviderError> {
+        let status = match self.client.call("getScanStatus", &[]).await {
+            Ok(reply) => reply.scan_status.unwrap_or_default(),
+            // Old servers do not know the question, and some answer it only for the administrator.
+            Err(error)
+                if matches!(
+                    error.kind,
+                    ErrorKind::Unsupported
+                        | ErrorKind::NotFound
+                        | ErrorKind::NotPermitted
+                        | ErrorKind::BadResponse
+                        | ErrorKind::ServerFault
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        let scanned_ms = status.last_scan.as_deref().and_then(parse_ms);
+        Ok(match (status.scanning, scanned_ms, status.count) {
+            (false, Some(scanned_ms), Some(count)) => Some(Mark {
+                at_ms: now_ms(),
+                scanned_ms,
+                count,
+            }),
+            _ => None,
+        })
     }
 
     /// OpenSubsonic servers must answer an empty search with everything.
@@ -223,6 +273,21 @@ impl SubsonicProvider {
     }
 }
 
+fn now_ms() -> i64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |now| i64::try_from(now.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// Whether the scan that ended here still shows what the server has.
+fn is_current(ended: &Place, now: Option<&Mark>) -> bool {
+    let (Some(then), Some(now)) = (&ended.mark, now) else {
+        return false;
+    };
+    // A clock that was set back does not make it last longer.
+    (then.scanned_ms, then.count) == (now.scanned_ms, now.count)
+        && (0..TRUST_MARK_MS).contains(&now.at_ms.saturating_sub(then.at_ms))
+}
+
 fn batch(items: Vec<Item>, next: &Place) -> ChangeBatch {
     ChangeBatch {
         scan: ScanKind::Full,
@@ -248,5 +313,30 @@ impl Catalogue for SubsonicProvider {
         max_px: Option<u32>,
     ) -> Fut<'a, Box<dyn ByteStream>> {
         Box::pin(self.image(artwork, max_px))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scan_is_trusted_for_a_day_while_the_server_finds_nothing_new() {
+        let mark = |at_ms, scanned_ms, count| Mark {
+            at_ms,
+            scanned_ms,
+            count,
+        };
+        let ended = Place::start_of(Step::End, Some(mark(1000, 5, 6)));
+        let current = |now: Mark| is_current(&ended, Some(&now));
+        assert!(current(mark(1000, 5, 6)));
+        assert!(current(mark(999 + TRUST_MARK_MS, 5, 6)));
+        assert!(!current(mark(1000 + TRUST_MARK_MS, 5, 6)));
+        assert!(!current(mark(999, 5, 6)), "the clock was set back");
+        assert!(!current(mark(2000, 6, 6)));
+        assert!(!current(mark(2000, 5, 7)));
+        assert!(!is_current(&ended, None));
+        let unmarked = Place::start_of(Step::End, None);
+        assert!(!is_current(&unmarked, Some(&mark(1000, 5, 6))));
     }
 }

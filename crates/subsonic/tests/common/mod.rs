@@ -31,6 +31,8 @@ pub struct Kind {
     pub stuck: bool,
     /// Says it is open, but finds nothing with an empty search.
     pub no_empty_search: bool,
+    /// Tells when it last scanned its folders, as Navidrome does.
+    pub last_scan: Option<Arc<Mutex<&'static str>>>,
     /// Ignores byte ranges.
     pub no_ranges: bool,
 }
@@ -246,6 +248,15 @@ fn answer(kind: &Kind, seen: &Seen) -> Vec<u8> {
     };
     let payload = match seen.endpoint.as_str() {
         "ping" => Some(json!({})),
+        "getScanStatus" if kind.open => {
+            let mut status = json!({"scanning": false, "count": songs().len()});
+            if let Some(last) = &kind.last_scan {
+                let last = *last.lock().unwrap();
+                status["scanning"] = (last == "now").into();
+                status["lastScan"] = last.into();
+            }
+            Some(json!({"scanStatus": status}))
+        }
         "getOpenSubsonicExtensions" if kind.open => {
             let all = kind.extensions.iter();
             let all: Vec<_> = all

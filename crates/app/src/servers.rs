@@ -4,7 +4,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use rove_db::repo::sources::{self, Source};
-use rove_library::sync::{self, Synced};
+use rove_library::sync::{self, Synced, Wanted};
 use rove_net::ClientConfig;
 use rove_provider::{Provider, ProviderError};
 use rove_subsonic::{KIND, Login, SubsonicProvider};
@@ -181,7 +181,8 @@ impl Rove {
         })
     }
 
-    /// Reads what is new in a source's library into ours. A run that was cut off goes on where it was. Does not
+    /// Reads what is new in a source's library into ours, or everything if the source cannot tell or that is what is
+    /// [`Wanted`]. A run that was cut off goes on where it was. Does not
     /// block, and can take minutes for a large library; [`cancel`](Self::cancel) ends it.
     ///
     /// While a source is being read already, the answer is `Storage` with `Busy`.
@@ -189,6 +190,7 @@ impl Rove {
         self: &Arc<Self>,
         op: OpId,
         id: SourceId,
+        wanted: Wanted,
     ) -> impl Future<Output = Result<Synced, RoveError>> + Send + 'static {
         let rove = Arc::clone(self);
         self.run_operation(op, move |_| async move {
@@ -199,7 +201,7 @@ impl Rove {
                 });
             }
             let _syncing = Syncing(Arc::clone(&rove), id.clone());
-            let result = rove.read_source(&id).await;
+            let result = rove.read_source(&id, wanted).await;
             match &result {
                 Ok(synced) => tracing::info!(
                     source = %id,
@@ -225,11 +227,17 @@ impl Rove {
         })
     }
 
-    async fn read_source(self: &Arc<Self>, id: &SourceId) -> Result<Synced, RoveError> {
+    async fn read_source(
+        self: &Arc<Self>,
+        id: &SourceId,
+        wanted: Wanted,
+    ) -> Result<Synced, RoveError> {
         let provider = self.provider_of(id).await?;
         let source = id.clone();
         let mut place = self
-            .in_background(move |rove| Ok(rove.db.read(|conn| sync::place(conn, &source))?))
+            .in_background(move |rove| {
+                Ok(rove.db.read(|conn| sync::place(conn, &source, wanted))?)
+            })
             .await?;
         let mut synced = Synced::default();
         loop {

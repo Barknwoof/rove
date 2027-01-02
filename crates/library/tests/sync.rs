@@ -4,7 +4,7 @@
 
 use rove_db::Database;
 use rove_db::repo::{browse, sources, sync_state};
-use rove_library::sync::{self, CATALOGUE, Synced};
+use rove_library::sync::{self, CATALOGUE, Synced, Wanted};
 use rove_provider::{Cursor, Provider};
 use rove_testkit::{FakeLibrary, FakeProvider, now};
 use rove_types::{ItemKind, Redacted, SourceId};
@@ -43,7 +43,7 @@ impl Bench {
         let mut synced = Synced::default();
         for _ in 0..steps {
             let after: Option<Cursor> = (self.db)
-                .read(|conn| sync::place(conn, &self.source))
+                .read(|conn| sync::place(conn, &self.source, Wanted::News))
                 .unwrap();
             let batch = now(self.provider.catalogue().changes(after, 10)).unwrap();
             let (source, more) = (self.source.clone(), batch.more);
@@ -98,6 +98,23 @@ fn the_next_run_takes_only_changes_when_the_source_can_say() {
     assert!(complete);
     assert_eq!(synced, Synced::default());
     assert_eq!(bench.tracks(), 39);
+}
+
+#[test]
+fn everything_is_read_from_the_start_unless_such_a_run_is_under_way() {
+    let bench = Bench::new(40);
+    let place = |wanted| {
+        let place = bench
+            .db
+            .read(|conn| sync::place(conn, &bench.source, wanted));
+        place.unwrap()
+    };
+    assert!(!bench.run(1).1);
+    assert!(place(Wanted::News).is_some());
+    assert_eq!(place(Wanted::Everything), place(Wanted::News));
+    assert!(bench.run(100).1);
+    assert!(place(Wanted::News).is_some());
+    assert_eq!(place(Wanted::Everything), None);
 }
 
 #[test]

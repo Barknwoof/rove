@@ -27,12 +27,25 @@ pub(crate) struct Reply {
     pub open_subsonic: bool,
     pub error: Option<Failure>,
     pub open_subsonic_extensions: Option<Vec<Extension>>,
+    pub scan_status: Option<ScanStatus>,
     pub search_result3: Option<SearchResult>,
     pub artists: Option<Artists>,
     pub album_list2: Option<AlbumList>,
     pub artist: Option<Artist>,
     pub album: Option<Album>,
     pub song: Option<Song>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct ScanStatus {
+    #[serde(deserialize_with = "flag")]
+    pub scanning: bool,
+    #[serde(deserialize_with = "number")]
+    pub count: Option<i64>,
+    /// Not in the original API. Navidrome and others add it.
+    #[serde(deserialize_with = "text")]
+    pub last_scan: Option<String>,
 }
 
 /// The server's own message is left out, because it can name the user.

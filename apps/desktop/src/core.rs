@@ -15,7 +15,7 @@ use std::time::Duration;
 use rove_app::{
     DeviceInfo, Event, EventListener, FolderScan, FolderWatch, NewServer, NowPlaying, OpId,
     OutputBackend, PageAnswer, Platform, PlayFrom, PlayProblem, Playback, RateChange, Repeat, Rove,
-    SecretState, ServerInfo, Signal, Synced, SystemClock, ViewId, ViewInfo, ViewKind,
+    SecretState, ServerInfo, Signal, Synced, SystemClock, ViewId, ViewInfo, ViewKind, Wanted,
 };
 use rove_output::DesktopOutput;
 use rove_platform::Paths;
@@ -282,13 +282,14 @@ impl Core {
         self.rove.cancel(op);
     }
 
-    /// Reads what is new on a server.
+    /// Reads what is [`Wanted`] from a server.
     pub fn sync_source(
         &self,
         op: OpId,
         id: SourceId,
+        wanted: Wanted,
     ) -> impl Future<Output = Result<Synced, RoveError>> + 'static {
-        self.rove.sync_source(op, id)
+        self.rove.sync_source(op, id, wanted)
     }
 
     pub fn remove_source(
