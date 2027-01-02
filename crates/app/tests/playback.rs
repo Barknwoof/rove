@@ -10,11 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::Bench;
+use common::{Bench, wait};
 use rove_app::{
     AlbumOrder, Change, FolderScan, PcmMut, PlayFrom, Playback, RateChange, Repeat, Rove,
     TrackOrder, Verdict, ViewKind,
 };
+use rove_types::{ItemKey, ItemKind};
 use speaker::{Speaker, hear};
 
 fn copy_of_the_music(to: &Path) -> PathBuf {
@@ -35,6 +36,17 @@ fn count(rove: &Rove, kind: ViewKind) -> u32 {
     let view = rove.open_view(kind).unwrap();
     rove.close_view(view.id);
     view.total
+}
+
+fn until_songs_are(rove: &Rove, want: u32) {
+    let start = Instant::now();
+    while count(rove, ViewKind::Tracks(TrackOrder::Title)) != want {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "not {want} songs"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]
@@ -67,6 +79,64 @@ fn a_folder_is_read_and_read_again() {
             .is_err()
     );
     assert_eq!(rove.sources().unwrap().len(), 1);
+    rove.close().unwrap();
+}
+
+/// A bench with the music read, one song of it a favourite, and that song.
+fn with_a_favourite(music: &Path) -> (Bench, Arc<Rove>, ItemKey) {
+    let bench = Bench::new();
+    let rove = bench.open();
+    rove.add_music_folder(music).unwrap();
+    let source = rove.sources().unwrap()[0].id.clone();
+    let song = ItemKey::new(source, ItemKind::Track, "Night Drive/01 one.flac");
+    wait(rove.set_favourite(song.clone(), true)).unwrap();
+    (bench, rove, song)
+}
+
+#[test]
+fn a_file_that_cannot_be_read_for_a_moment_stays_a_favourite() {
+    let folder = tempfile::tempdir().unwrap();
+    let music = copy_of_the_music(folder.path());
+    let (_bench, rove, song) = with_a_favourite(&music);
+    let file = music.join("Night Drive/01 one.flac");
+    let good = std::fs::read(&file).unwrap();
+    std::fs::write(&file, b"half written").unwrap();
+    std::fs::remove_file(music.join("Night Drive/02 two.flac")).unwrap();
+    let found = rove.rescan_music_folders().unwrap();
+    assert_eq!((found.tracks, found.unreadable), (1, 1));
+    // What is really gone goes, and the album of what stays is still there.
+    assert_eq!(count(&rove, ViewKind::Tracks(TrackOrder::Title)), 2);
+    assert_eq!(count(&rove, ViewKind::Albums(AlbumOrder::Artist)), 1);
+    assert_eq!(count(&rove, ViewKind::Artists), 1);
+    assert!(rove.is_favourite(&song).unwrap());
+
+    std::fs::write(&file, good).unwrap();
+    rove.rescan_music_folders().unwrap();
+    assert!(rove.is_favourite(&song).unwrap());
+
+    std::fs::remove_file(&file).unwrap();
+    rove.rescan_music_folders().unwrap();
+    assert_eq!(count(&rove, ViewKind::Tracks(TrackOrder::Title)), 1);
+    assert_eq!(count(&rove, ViewKind::Albums(AlbumOrder::Artist)), 0);
+    rove.close().unwrap();
+}
+
+#[test]
+fn an_empty_folder_where_there_was_music_keeps_what_is_known() {
+    let folder = tempfile::tempdir().unwrap();
+    let music = copy_of_the_music(folder.path());
+    let (_bench, rove, song) = with_a_favourite(&music);
+    // What is left of a drive that is not mounted.
+    std::fs::remove_dir_all(&music).unwrap();
+    std::fs::create_dir(&music).unwrap();
+    assert!(rove.rescan_music_folders().is_err());
+    assert_eq!(count(&rove, ViewKind::Tracks(TrackOrder::Title)), 3);
+    assert!(rove.is_favourite(&song).unwrap());
+
+    // A new folder may be empty.
+    let empty = folder.path().join("empty");
+    std::fs::create_dir(&empty).unwrap();
+    assert_eq!(rove.add_music_folder(&empty).unwrap().tracks, 0);
     rove.close().unwrap();
 }
 
@@ -283,25 +353,77 @@ fn a_watched_folder_is_read_when_it_changes() {
     let watch = rove_app::FolderWatch::new(Arc::clone(&rove));
     watch.refresh().unwrap();
 
-    let songs = |want: u32| {
-        let start = Instant::now();
-        while count(&rove, ViewKind::Tracks(TrackOrder::Title)) != want {
-            assert!(
-                start.elapsed() < Duration::from_secs(20),
-                "not {want} songs"
-            );
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    };
     std::fs::copy(
         music.join("untagged.flac"),
         music.join("Night Drive/more.flac"),
     )
     .unwrap();
-    songs(4);
+    until_songs_are(&rove, 4);
     std::fs::remove_file(music.join("untagged.flac")).unwrap();
-    songs(3);
+    until_songs_are(&rove, 3);
     drop(watch);
+    rove.close().unwrap();
+}
+
+#[test]
+fn a_folder_that_was_away_is_watched_again() {
+    let bench = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    let music = copy_of_the_music(folder.path());
+    let rove = bench.open();
+    rove.add_music_folder(&music).unwrap();
+    let watch = rove_app::FolderWatch::new(Arc::clone(&rove));
+    watch.refresh().unwrap();
+
+    std::fs::remove_dir_all(&music).unwrap();
+    // So that the old watch has told of it.
+    std::thread::sleep(Duration::from_secs(3));
+    copy_of_the_music(folder.path());
+    watch.refresh().unwrap();
+    std::fs::remove_file(music.join("untagged.flac")).unwrap();
+    until_songs_are(&rove, 2);
+    // Folders in it are watched too.
+    std::fs::remove_file(music.join("Night Drive/02 two.flac")).unwrap();
+    until_songs_are(&rove, 1);
+    drop(watch);
+    rove.close().unwrap();
+}
+
+/// A named pipe holds the first reading, which has already listed the files.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_older_reading_does_not_undo_a_newer_one() {
+    use std::os::unix::fs::OpenOptionsExt;
+    const O_NONBLOCK: i32 = 0o4000;
+
+    let bench = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    let music = copy_of_the_music(folder.path());
+    let rove = bench.open();
+    rove.add_music_folder(&music).unwrap();
+    let pipe = music.join("0.flac");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+
+    let first = rove.run_blocking(Rove::rescan_music_folders);
+    let start = Instant::now();
+    // Opening it works only once the reading has come to it.
+    let held = loop {
+        let mut options = std::fs::OpenOptions::new();
+        match options.write(true).custom_flags(O_NONBLOCK).open(&pipe) {
+            Ok(held) => break held,
+            Err(_) => assert!(start.elapsed() < Duration::from_secs(20)),
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    std::fs::remove_file(&pipe).unwrap();
+    std::fs::copy(music.join("untagged.flac"), music.join("new.flac")).unwrap();
+    let second = rove.run_blocking(Rove::rescan_music_folders);
+    std::thread::sleep(Duration::from_millis(500));
+    drop(held);
+    wait(first).unwrap();
+    wait(second).unwrap();
+    assert_eq!(count(&rove, ViewKind::Tracks(TrackOrder::Title)), 4);
     rove.close().unwrap();
 }
 

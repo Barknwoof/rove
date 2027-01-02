@@ -58,7 +58,12 @@ impl Suite<'_> {
                 return (items, None);
             };
             let kind = *scan.get_or_insert(batch.scan);
-            self.require(batch.scan == kind, CHANGES, "the kind changed within a run");
+            let missed = kind == ScanKind::Full && !batch.more;
+            self.require(
+                batch.scan == kind || missed,
+                CHANGES,
+                "the kind changed within a run",
+            );
             self.batch(&batch);
             if batch.more && Some(&batch.next) == cursor.as_ref() {
                 self.broken(

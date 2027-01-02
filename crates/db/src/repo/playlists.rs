@@ -30,11 +30,15 @@ pub struct Stamp {
     /// Zero when the server does not say.
     pub updated_ms: i64,
     pub remote_count: Option<u32>,
+    /// False when a track of it has left the catalogue. It may be back under another identity.
+    pub complete: bool,
 }
 
 pub fn stamps(conn: &Connection, source: &SourceId) -> Result<Vec<Stamp>, DbError> {
     let mut query = conn.prepare_cached(
-        "SELECT p.remote_id, p.updated_ms, p.remote_count FROM playlist p
+        "SELECT p.remote_id, p.updated_ms, p.remote_count,
+           NOT EXISTS (SELECT 1 FROM playlist_item i WHERE i.playlist_id = p.id AND i.track_id IS NULL)
+         FROM playlist p
          JOIN source s ON s.id = p.source_id WHERE s.uid = ?1",
     )?;
     let rows = query.query_map([source.as_str()], |row| {
@@ -42,6 +46,7 @@ pub fn stamps(conn: &Connection, source: &SourceId) -> Result<Vec<Stamp>, DbErro
             remote_id: row.get(0)?,
             updated_ms: row.get(1)?,
             remote_count: row.get(2)?,
+            complete: row.get(3)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

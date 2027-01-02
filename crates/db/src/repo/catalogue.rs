@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use rove_types::{
     Album, Artist, ArtistCredit, ArtworkRef, CreditRole, ItemKey, ItemKind, SourceId, Track,
 };
-use rusqlite::{OptionalExtension, ToSql, params};
+use rusqlite::{Connection, OptionalExtension, ToSql, params};
 
 use super::identity::{self, Candidate, IdentityKind};
 use super::text::{clean_mbid, genre_key, sort_text};
@@ -333,6 +333,36 @@ impl Batch<'_> {
         Ok(removed > 0)
     }
 
+    /// For files and folders that could not be read: counts what is stored of them as seen, with their albums and
+    /// artists. Call it after storing the items and before [`remove_stale`](Self::remove_stale).
+    pub fn keep_unread(&mut self, paths: &[String]) -> Result<(), DbError> {
+        let mut keep = self.tx.prepare_cached(
+            "UPDATE track SET generation = ?2 WHERE source_id = ?1 AND generation < ?2
+               AND (remote_id = ?3 OR substr(remote_id, 1, length(?3) + 1) = ?3 || '/')",
+        )?;
+        let mut kept = 0;
+        for path in paths {
+            kept += keep.execute(params![self.source_row, self.generation, path])?;
+        }
+        if kept == 0 {
+            return Ok(());
+        }
+        for sql in [
+            "UPDATE album SET generation = ?2 WHERE source_id = ?1 AND generation < ?2
+               AND id IN (SELECT album_id FROM track WHERE source_id = ?1 AND generation = ?2)",
+            "UPDATE artist SET generation = ?2 WHERE source_id = ?1 AND generation < ?2
+               AND (id IN (SELECT x.artist_id FROM track_artist x JOIN track t ON t.id = x.track_id
+                           WHERE t.source_id = ?1 AND t.generation = ?2)
+                 OR id IN (SELECT x.artist_id FROM album_artist x JOIN album a ON a.id = x.album_id
+                           WHERE a.source_id = ?1 AND a.generation = ?2))",
+        ] {
+            self.tx
+                .prepare_cached(sql)?
+                .execute([self.source_row, self.generation])?;
+        }
+        Ok(())
+    }
+
     /// Removes every item of a kind that the finished full scan did not see, and says how many.
     pub fn remove_stale(&mut self, kind: ItemKind) -> Result<usize, DbError> {
         self.delete(kind, "generation < ?2", self.generation)
@@ -484,6 +514,14 @@ impl Batch<'_> {
         }
         Ok(())
     }
+}
+
+/// Whether anything is stored of a source's tracks.
+pub fn has_tracks(conn: &Connection, source: &SourceId) -> Result<bool, DbError> {
+    let mut query = conn.prepare_cached(
+        "SELECT 1 FROM track WHERE source_id = (SELECT id FROM source WHERE uid = ?1)",
+    )?;
+    Ok(query.exists([source.as_str()])?)
 }
 
 pub(super) fn table_of(kind: ItemKind) -> Result<&'static str, DbError> {

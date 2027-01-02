@@ -17,6 +17,9 @@ pub struct Scan {
     pub items: Vec<Item>,
     /// Files that look like music and could not be read.
     pub unreadable: usize,
+    /// The files and folders that are there and could not be read, by their path from the root. What was known of
+    /// them still holds.
+    pub unread: Vec<String>,
 }
 
 /// Joins the parts of a name that stands for an album. It cannot occur in a tag.
@@ -27,12 +30,19 @@ const DEPTH: usize = 32;
 /// The endings of the files that can be played.
 const ENDINGS: [&str; 7] = ["flac", "m4a", "mp3", "oga", "ogg", "opus", "wav"];
 
-/// Every music file under `folder`, in a steady order. Links to folders are not followed, so there are no loops.
-fn files(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) -> std::io::Result<()> {
+/// Every music file under `folder`. Links to folders are not followed, so there are no loops. What cannot be read goes
+/// to `unread`.
+fn files(
+    folder: &Path,
+    depth: usize,
+    found: &mut Vec<PathBuf>,
+    unread: &mut Vec<PathBuf>,
+) -> std::io::Result<()> {
     for entry in std::fs::read_dir(folder)? {
-        let Ok(entry) = entry else { continue };
+        let entry = entry?;
         let path = entry.path();
         let Ok(kind) = entry.file_type() else {
+            unread.push(path);
             continue;
         };
         if entry.file_name().to_string_lossy().starts_with('.') {
@@ -41,7 +51,9 @@ fn files(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) -> std::io::Resu
         if kind.is_dir() {
             if depth < DEPTH {
                 // One folder that cannot be read must not hide the rest.
-                let _ = files(&path, depth + 1, found);
+                if files(&path, depth + 1, found, unread).is_err() {
+                    unread.push(path);
+                }
             }
         } else if path.extension().is_some_and(|extension| {
             ENDINGS
@@ -63,6 +75,10 @@ fn remote_id(root: &Path, path: &Path) -> Option<String> {
         .map(|part| part.as_os_str().to_str())
         .collect();
     Some(parts?.join("/"))
+}
+
+fn is_gone(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
 fn modified_ms(path: &Path) -> Option<i64> {
@@ -148,8 +164,8 @@ impl Collector<'_> {
 
 /// Reads the whole folder. It blocks for as long as that takes. Fails only if the folder itself cannot be read.
 pub fn scan(source: &SourceId, root: &Path) -> std::io::Result<Scan> {
-    let mut found = Vec::new();
-    files(root, 0, &mut found)?;
+    let (mut found, mut unread) = (Vec::new(), Vec::new());
+    files(root, 0, &mut found, &mut unread)?;
     found.sort();
     let mut collector = Collector {
         source,
@@ -162,11 +178,21 @@ pub fn scan(source: &SourceId, root: &Path) -> std::io::Result<Scan> {
     for path in found {
         match (remote_id(root, &path), tags::read(&path)) {
             (Some(id), Some(tags)) => collector.add(id, &path, tags),
-            _ => unreadable += 1,
+            _ => {
+                unreadable += 1;
+                unread.push(path);
+            }
         }
     }
+    // What was deleted a moment ago is not there any more.
+    unread.retain(|path| !is_gone(path));
+    let unread = unread.iter().filter_map(|path| remote_id(root, path));
     let mut items = collector.artists;
     items.extend(collector.albums);
     items.extend(collector.tracks);
-    Ok(Scan { items, unreadable })
+    Ok(Scan {
+        items,
+        unreadable,
+        unread: unread.collect(),
+    })
 }

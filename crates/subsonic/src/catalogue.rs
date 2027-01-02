@@ -76,7 +76,20 @@ impl SubsonicProvider {
         };
         loop {
             let page = match place.step {
-                Step::End => return Ok(batch(Vec::new(), &place)),
+                Step::End => {
+                    // If the library changed meanwhile, pages may have moved and songs been passed over. Then nothing
+                    // counts as gone, and the next run reads everything again.
+                    let same = self.mark().await?.as_ref().map(Mark::library)
+                        == place.mark.as_ref().map(Mark::library);
+                    let scan = match same {
+                        true => ScanKind::Full,
+                        false => ScanKind::Incremental,
+                    };
+                    return Ok(ChangeBatch {
+                        scan,
+                        ..batch(Vec::new(), &place)
+                    });
+                }
                 Step::WalkArtists => self.all_artists().await?,
                 Step::WalkAlbums => self.walk_albums(place.offset, limit).await?,
                 step => self.search_all(step, place.offset, limit).await?,
@@ -284,7 +297,7 @@ fn is_current(ended: &Place, now: Option<&Mark>) -> bool {
         return false;
     };
     // A clock that was set back does not make it last longer.
-    (then.scanned_ms, then.count) == (now.scanned_ms, now.count)
+    then.library() == now.library()
         && (0..TRUST_MARK_MS).contains(&now.at_ms.saturating_sub(then.at_ms))
 }
 

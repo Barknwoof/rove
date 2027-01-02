@@ -25,7 +25,9 @@ pub fn outdated(
             .iter()
             .find(|old| *old.remote_id == *list.key.remote_id);
         old.is_some_and(|old| {
-            list.updated_ms == Some(old.updated_ms) && list.track_count == old.remote_count
+            old.complete
+                && list.updated_ms == Some(old.updated_ms)
+                && list.track_count == old.remote_count
         })
     };
     let outdated = all
