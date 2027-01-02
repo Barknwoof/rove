@@ -86,6 +86,7 @@ Started on 2026-12-29. Screen reader checks do not hold it up (owner's decision)
 | Desktop: add a folder, play from Songs or Albums, playback bar with seek and volume | Done, tested against a virtual device; seen once in a Linux window on a virtual display. The folder dialog itself has not been opened |
 | Choosing the sound device; signal path under the playback bar | Done, tested against a virtual device. Shared mode only. Switching between real devices is **untested** |
 | Repeat and shuffle buttons, kept between runs | Done, tested against a virtual device |
+| Reading and changing the play queue in the core: jump, remove, move, play next, play last, clear. Clients are told when playback changed | Done, tested against a virtual device. No screen uses it yet |
 | Everything stored when macOS ends the program (Quit in the menu or the Dock) | Done, to be checked on a Mac |
 | Mark on the song that is playing; sliders in the accent colour | Done, tested |
 | Title bar in the chosen theme | macOS only, to be checked on a Mac; untested elsewhere |

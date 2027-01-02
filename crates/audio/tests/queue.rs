@@ -111,3 +111,45 @@ fn the_same_track_can_be_queued_twice() {
     assert!(twice.jump(ids[1]));
     assert_eq!(twice.current().unwrap().id, ids[1]);
 }
+
+fn order(queue: &Queue<char>) -> String {
+    queue.playing_order().map(|entry| entry.item).collect()
+}
+
+#[test]
+fn entries_move_and_the_rest_can_be_cleared() {
+    let mut queue = Queue::default();
+    queue.replace("abcde".chars(), 1);
+    let id = |queue: &Queue<char>, item| {
+        let mut found = queue.playing_order().filter(|entry| entry.item == item);
+        found.next().unwrap().id
+    };
+    let before = queue.revision();
+    assert!(queue.move_to(id(&queue, 'e'), 0));
+    assert_eq!(
+        (order(&queue).as_str(), queue.current_place()),
+        ("eabcd", Some(2))
+    );
+    assert!(queue.move_to(id(&queue, 'b'), 99));
+    assert_eq!(
+        (order(&queue).as_str(), queue.current_place()),
+        ("eacdb", Some(4))
+    );
+    assert!(queue.revision() > before);
+    assert!(!queue.move_to(99, 0));
+
+    // While shuffled, only the playing order changes.
+    queue.set_shuffle(Some(7));
+    let last = queue.playing_order().last().unwrap().id;
+    assert!(queue.move_to(last, 1));
+    assert_eq!(queue.order()[1], last);
+    queue.set_shuffle(None);
+    assert_eq!(order(&queue), "eacdb");
+
+    queue.jump(id(&queue, 'a'));
+    queue.clear_upcoming();
+    assert_eq!((order(&queue).as_str(), queue.entries().len()), ("ea", 2));
+    let before = queue.revision();
+    queue.clear_upcoming();
+    assert_eq!(queue.revision(), before);
+}

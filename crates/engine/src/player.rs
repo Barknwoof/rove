@@ -1,5 +1,6 @@
 //! The playback state machine. It moves only when [`Player::handle`] or [`Player::tick`] is called.
 
+mod editing;
 mod loading;
 
 use std::collections::VecDeque;
@@ -288,6 +289,23 @@ impl<T: Clone + Send> Player<T> {
             Command::AddLast(items) => {
                 self.queue.add_last(items);
                 self.prepare_next();
+            }
+            Command::Jump(entry) => {
+                if self.queue.jump(entry) {
+                    self.listening.end(Ended::MovedOn);
+                    self.paused = false;
+                    self.failures = 0;
+                    self.play_current(0);
+                }
+            }
+            Command::Remove(entry) => self.remove(entry),
+            Command::Move { entry, to } => {
+                self.queue.move_to(entry, to);
+                self.follow_queue();
+            }
+            Command::ClearUpcoming => {
+                self.queue.clear_upcoming();
+                self.follow_queue();
             }
             Command::SetRepeat(repeat) => {
                 self.queue.set_repeat(repeat);

@@ -64,6 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             | Event::Paused
             | Event::Resumed
             | Event::Stopped => {}
+            Event::QueueChanged | Event::Waiting(_) => {}
         }
     }
     Ok(())

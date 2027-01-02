@@ -3,7 +3,7 @@
 //! Each entry keeps its place in two orders: the one the user built, and the one being played. Turning shuffle off
 //! goes back to the first without losing the current track.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Names one entry. The same track can be in the queue twice, so tracks cannot name entries.
 pub type EntryId = u64;
@@ -34,6 +34,8 @@ pub struct Queue<T> {
     /// The seed of the shuffle in force, so that it can be stored and repeated.
     shuffle: Option<u64>,
     last_id: EntryId,
+    /// Rises with every change of the entries or their order.
+    revision: u64,
 }
 
 impl<T> Default for Queue<T> {
@@ -45,6 +47,7 @@ impl<T> Default for Queue<T> {
             repeat: Repeat::Off,
             shuffle: None,
             last_id: 0,
+            revision: 0,
         }
     }
 }
@@ -56,6 +59,26 @@ impl<T> Queue<T> {
 
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
+    }
+
+    /// Another number whenever the entries or their order are others. Which one is current does not count.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The entries in the order the user built.
+    pub fn entries(&self) -> &[Entry<T>] {
+        &self.entries
+    }
+
+    /// The same entries, by id, in the order they play.
+    pub fn order(&self) -> &[EntryId] {
+        &self.order
+    }
+
+    /// Where in the playing order the current entry is.
+    pub fn current_place(&self) -> Option<usize> {
+        self.current
     }
 
     pub fn repeat(&self) -> Repeat {
@@ -101,6 +124,7 @@ impl<T> Queue<T> {
 
     /// Replaces the queue, with the track at `start` current. A shuffle in force applies to the new queue.
     pub fn replace(&mut self, items: impl IntoIterator<Item = T>, start: usize) {
+        self.revision += 1;
         self.entries = self.make(items);
         self.order = self.entries.iter().map(|entry| entry.id).collect();
         self.current = (!self.order.is_empty()).then(|| start.min(self.order.len() - 1));
@@ -111,6 +135,7 @@ impl<T> Queue<T> {
 
     /// Adds right after the current track, in both orders.
     pub fn add_next(&mut self, items: impl IntoIterator<Item = T>) {
+        self.revision += 1;
         let entries = self.make(items);
         let (after_original, after_playing) = match self.current {
             Some(at) => {
@@ -133,6 +158,7 @@ impl<T> Queue<T> {
 
     /// Adds at the end of both orders.
     pub fn add_last(&mut self, items: impl IntoIterator<Item = T>) {
+        self.revision += 1;
         let entries = self.make(items);
         self.order.extend(entries.iter().map(|entry| entry.id));
         self.entries.extend(entries);
@@ -146,6 +172,7 @@ impl<T> Queue<T> {
         let Some(at) = self.order.iter().position(|other| *other == id) else {
             return false;
         };
+        self.revision += 1;
         self.order.remove(at);
         self.entries.retain(|entry| entry.id != id);
         self.current = match self.current {
@@ -154,6 +181,39 @@ impl<T> Queue<T> {
             current => current,
         };
         true
+    }
+
+    /// Moves an entry to this place in the playing order, or to the end if that is further. Without shuffle it moves in
+    /// the user's order too. The current track stays current.
+    pub fn move_to(&mut self, id: EntryId, to: usize) -> bool {
+        let Some(from) = self.order.iter().position(|other| *other == id) else {
+            return false;
+        };
+        let to = to.min(self.order.len() - 1);
+        if from == to {
+            return true;
+        }
+        self.revision += 1;
+        let current = self.current.map(|at| self.order[at]);
+        let moved = self.order.remove(from);
+        self.order.insert(to, moved);
+        if self.shuffle.is_none() {
+            let moved = self.entries.remove(from);
+            self.entries.insert(to, moved);
+        }
+        self.current = current.and_then(|id| self.order.iter().position(|other| *other == id));
+        true
+    }
+
+    /// Removes everything that plays after the current track.
+    pub fn clear_upcoming(&mut self) {
+        let kept = self.current.map_or(0, |at| at + 1);
+        if kept == self.order.len() {
+            return;
+        }
+        self.revision += 1;
+        let gone: HashSet<EntryId> = self.order.drain(kept..).collect();
+        self.entries.retain(|entry| !gone.contains(&entry.id));
     }
 
     /// Makes an entry current, for a tap in the queue.
@@ -231,6 +291,7 @@ impl<T> Queue<T> {
 
     /// Shuffles with a seed, or with `None` goes back to the user's order. The current track goes on playing.
     pub fn set_shuffle(&mut self, seed: Option<u64>) {
+        self.revision += 1;
         self.shuffle = seed;
         match seed {
             Some(seed) => self.shuffle_with(seed),
