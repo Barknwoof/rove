@@ -1,5 +1,7 @@
 //! Local intelligence: what Rove learns from listening, without a server (ARCHITECTURE.md section 9).
 //!
-//! So far this is the recorder, which turns what was heard into plays.
+//! The recorder turns what was heard into plays. From those and from the library, `artists` finds similar artists and ones
+//! worth hearing.
 
+pub mod artists;
 pub mod recorder;

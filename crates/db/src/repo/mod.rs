@@ -15,6 +15,7 @@ pub mod plays;
 pub mod queue;
 pub mod revision;
 pub mod settings;
+pub mod similar;
 pub mod sources;
 pub mod stats;
 pub mod sync_state;
