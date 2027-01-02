@@ -3,12 +3,12 @@
 //! Every write belongs to a batch, which stamps rows with the sync generation, keeps the search
 //! index in step, and refreshes album progress once at the end.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rove_types::{
     Album, Artist, ArtistCredit, ArtworkRef, CreditRole, ItemKey, ItemKind, SourceId, Track,
 };
-use rusqlite::{OptionalExtension, ToSql, params};
+use rusqlite::{OptionalExtension, Row, ToSql, params};
 
 use super::identity::{self, Candidate, IdentityKind};
 use super::text::{clean_mbid, genre_key, sort_text};
@@ -86,9 +86,12 @@ impl Batch<'_> {
         };
         let identity = self.identity(old.as_ref().map(|old| old.0), &wanted)?;
         let artwork = self.artwork(artist.artwork.as_ref())?;
-        let id = self
-            .tx
-            .prepare_cached(
+        let (id, changed) = self.write(
+            old.is_some(),
+            "UPDATE artist SET generation = ?9
+             WHERE source_id = ?1 AND remote_id = ?2 AND identity_id = ?3 AND name = ?4 AND sort_name = ?5
+               AND artwork_id IS ?6 AND (?10 OR (starred_ms IS ?7 AND rating IS ?8))
+             RETURNING id",
                 "INSERT INTO artist(source_id, remote_id, identity_id, name, sort_name, artwork_id,
                    starred_ms, rating, generation)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
@@ -98,8 +101,6 @@ impl Batch<'_> {
                    starred_ms = iif(?10, artist.starred_ms, excluded.starred_ms), rating = iif(?10, artist.rating, excluded.rating),
                    generation = excluded.generation
                  RETURNING id",
-            )?
-            .query_row(
                 params![
                     self.source_row,
                     &*artist.key.remote_id,
@@ -112,8 +113,10 @@ impl Batch<'_> {
                     self.generation,
                     self.keep_marks
                 ],
-                |row| row.get(0),
             )?;
+        if changed {
+            self.touched.insert(ItemKind::Artist);
+        }
         if old.is_none_or(|old| old.1 != artist.name) {
             search::index(self.tx, ItemKind::Artist, id, &artist.name, "", "")?;
         }
@@ -142,9 +145,14 @@ impl Batch<'_> {
         };
         let identity = self.identity(old.as_ref().map(|old| old.0), &wanted)?;
         let artwork = self.artwork(album.artwork.as_ref())?;
-        let id = self
-            .tx
-            .prepare_cached(
+        let (id, changed) = self.write(
+            old.is_some(),
+            "UPDATE album SET generation = ?17
+             WHERE source_id = ?1 AND remote_id = ?2 AND identity_id = ?3 AND title = ?4 AND sort_title = ?5
+               AND artist_text = ?6 AND year IS ?7 AND original_year IS ?8 AND release_type IS ?9
+               AND compilation = ?10 AND label IS ?11 AND track_total IS ?12 AND artwork_id IS ?13
+               AND added_ms IS ?14 AND (?18 OR (starred_ms IS ?15 AND rating IS ?16))
+             RETURNING id",
                 "INSERT INTO album(source_id, remote_id, identity_id, title, sort_title, artist_text,
                    year, original_year, release_type, compilation, label, track_total, artwork_id,
                    added_ms, starred_ms, rating, generation)
@@ -159,8 +167,6 @@ impl Batch<'_> {
                    starred_ms = iif(?18, album.starred_ms, excluded.starred_ms), rating = iif(?18, album.rating, excluded.rating),
                    generation = excluded.generation
                  RETURNING id",
-            )?
-            .query_row(
                 params![
                     self.source_row,
                     &*album.key.remote_id,
@@ -181,22 +187,8 @@ impl Batch<'_> {
                     self.generation,
                     self.keep_marks
                 ],
-                |row| row.get(0),
             )?;
-        self.tx
-            .prepare_cached("DELETE FROM album_artist WHERE album_id = ?1")?
-            .execute([id])?;
-        for (position, artist, _) in self
-            .credited(&album.credits)?
-            .into_iter()
-            .filter(|credit| credit.2 == CreditRole::Main)
-        {
-            self.tx
-                .prepare_cached(
-                    "INSERT INTO album_artist(album_id, artist_id, position) VALUES (?1, ?2, ?3)",
-                )?
-                .execute(params![id, artist, position])?;
-        }
+        let credits_changed = self.album_credits(id, &album.credits)?;
         let title_changed = old.as_ref().is_some_and(|old| old.1 != album.title);
         if old.is_none_or(|old| old.1 != album.title || old.2 != album.artist_text) {
             search::index(
@@ -211,7 +203,10 @@ impl Batch<'_> {
         if title_changed {
             search::index_tracks_of(self.tx, id, &album.title)?;
         }
-        self.albums.insert(id);
+        if changed || credits_changed {
+            self.touched.insert(ItemKind::Album);
+            self.albums.insert(id);
+        }
         Ok(id)
     }
 
@@ -252,9 +247,16 @@ impl Batch<'_> {
             .size_bytes
             .map(|size| to_i64(size, "file size"))
             .transpose()?;
-        let id = self
-            .tx
-            .prepare_cached(
+        let (id, changed) = self.write(
+            old.is_some(),
+            "UPDATE track SET generation = ?28
+             WHERE source_id = ?1 AND remote_id = ?2 AND identity_id = ?3 AND album_id IS ?4 AND title = ?5
+               AND sort_title = ?6 AND artist_text = ?7 AND disc = ?8 AND number IS ?9 AND duration_ms = ?10
+               AND year IS ?11 AND codec IS ?12 AND bitrate IS ?13 AND sample_rate IS ?14 AND bit_depth IS ?15
+               AND channels IS ?16 AND size IS ?17 AND bpm IS ?18 AND rg_track_gain IS ?19
+               AND rg_track_peak IS ?20 AND rg_album_gain IS ?21 AND rg_album_peak IS ?22 AND path IS ?23
+               AND mtime_ms IS ?24 AND added_ms IS ?25 AND (?29 OR (starred_ms IS ?26 AND rating IS ?27))
+             RETURNING id",
                 "INSERT INTO track(source_id, remote_id, identity_id, album_id, title, sort_title,
                    artist_text, disc, number, duration_ms, year, codec, bitrate, sample_rate,
                    bit_depth, channels, size, bpm, rg_track_gain, rg_track_peak, rg_album_gain,
@@ -275,8 +277,6 @@ impl Batch<'_> {
                    added_ms = excluded.added_ms, starred_ms = iif(?29, track.starred_ms, excluded.starred_ms),
                    rating = iif(?29, track.rating, excluded.rating), generation = excluded.generation
                  RETURNING id",
-            )?
-            .query_row(
                 params![
                     self.source_row,
                     &*track.key.remote_id,
@@ -308,9 +308,8 @@ impl Batch<'_> {
                     self.generation,
                     self.keep_marks
                 ],
-                |row| row.get(0),
             )?;
-        self.track_details(id, track)?;
+        let details_changed = self.track_details(id, track)?;
         let album_title = album.as_ref().map_or("", |album| album.1.as_str());
         let words = [
             track.title.as_str(),
@@ -321,9 +320,33 @@ impl Batch<'_> {
         if old.as_ref().is_none_or(|old| old.2 != words) {
             search::index(self.tx, ItemKind::Track, id, words[0], words[1], words[2])?;
         }
-        self.albums.extend(old.and_then(|old| old.1));
-        self.albums.extend(album_id);
+        if changed || details_changed {
+            self.touched.insert(ItemKind::Track);
+            self.albums.extend(old.and_then(|old| old.1));
+            self.albums.extend(album_id);
+        }
         Ok(id)
+    }
+
+    /// Writes a row and returns its id, and whether it says something else now.
+    ///
+    /// Most items of a repeated scan are as they were. For those `same` only notes that they were seen, which touches no
+    /// index. It finds nothing when a value differs, and then `upsert` writes them all. Both take the same `values`.
+    fn write(
+        &self,
+        stored: bool,
+        same: &'static str,
+        upsert: &'static str,
+        values: &[&dyn ToSql],
+    ) -> Result<(i64, bool), DbError> {
+        if stored {
+            let mut same = self.tx.prepare_cached(same)?;
+            if let Some(id) = same.query_row(values, |row| row.get(0)).optional()? {
+                return Ok((id, false));
+            }
+        }
+        let mut upsert = self.tx.prepare_cached(upsert)?;
+        Ok((upsert.query_row(values, |row| row.get(0))?, true))
     }
 
     /// Removes one item the source says is gone. Returns false if it was not stored.
@@ -345,7 +368,6 @@ impl Batch<'_> {
         value: impl ToSql,
     ) -> Result<usize, DbError> {
         let table = table_of(kind)?;
-        self.touched.insert(kind);
         let matching = format!("source_id = ?1 AND {condition}");
         if kind == ItemKind::Track {
             let sql = format!("SELECT DISTINCT album_id FROM track WHERE {matching}");
@@ -375,7 +397,11 @@ impl Batch<'_> {
         let mut delete = self
             .tx
             .prepare_cached(&format!("DELETE FROM {table} WHERE {matching}"))?;
-        Ok(delete.execute(params![self.source_row, value])?)
+        let removed = delete.execute(params![self.source_row, value])?;
+        if removed > 0 {
+            self.touched.insert(kind);
+        }
+        Ok(removed)
     }
 
     fn ids(&self, sql: &str, value: &dyn ToSql) -> Result<Vec<Option<i64>>, DbError> {
@@ -388,7 +414,6 @@ impl Batch<'_> {
         if key.source != *self.source || key.kind != kind {
             return Err(DbError::Invalid("item key for this batch"));
         }
-        self.touched.insert(kind);
         table_of(kind).map(drop)
     }
 
@@ -436,54 +461,119 @@ impl Batch<'_> {
         Ok(found)
     }
 
-    fn track_details(&self, id: i64, track: &Track) -> Result<(), DbError> {
-        for table in ["track_artist", "track_genre", "track_mood"] {
-            self.tx
-                .prepare_cached(&format!("DELETE FROM {table} WHERE track_id = ?1"))?
-                .execute([id])?;
+    /// Returns whether they are others now.
+    fn album_credits(&self, id: i64, credits: &[ArtistCredit]) -> Result<bool, DbError> {
+        let wanted: BTreeSet<(u32, i64)> = (self.credited(credits)?.into_iter())
+            .filter(|credit| credit.2 == CreditRole::Main)
+            .map(|(position, artist, _)| (position, artist))
+            .collect();
+        let sql = "SELECT position, artist_id FROM album_artist WHERE album_id = ?1";
+        if self.details(sql, id, |row| Ok((row.get(0)?, row.get(1)?)))? == wanted {
+            return Ok(false);
         }
-        for (position, artist, role) in self.credited(&track.credits)? {
-            self.tx
-                .prepare_cached(
-                    "INSERT INTO track_artist(track_id, artist_id, role, position)
-                     VALUES (?1, ?2, ?3, ?4)",
-                )?
-                .execute(params![id, artist, role.as_str(), position])?;
+        self.tx
+            .prepare_cached("DELETE FROM album_artist WHERE album_id = ?1")?
+            .execute([id])?;
+        let mut insert = self.tx.prepare_cached(
+            "INSERT INTO album_artist(album_id, artist_id, position) VALUES (?1, ?2, ?3)",
+        )?;
+        for (position, artist) in wanted {
+            insert.execute(params![id, artist, position])?;
         }
-        for name in track
-            .genres
-            .iter()
-            .map(|name| name.trim())
-            .filter(|name| !name.is_empty())
-        {
+        Ok(true)
+    }
+
+    /// Returns whether they are others now.
+    fn track_details(&self, id: i64, track: &Track) -> Result<bool, DbError> {
+        let credits = self.track_credits(id, &track.credits)?;
+        let genres = self.track_genres(id, &track.genres)?;
+        let moods = self.track_moods(id, &track.moods)?;
+        Ok(credits || genres || moods)
+    }
+
+    fn track_credits(&self, id: i64, credits: &[ArtistCredit]) -> Result<bool, DbError> {
+        let wanted: BTreeSet<(u32, i64, String)> = (self.credited(credits)?.into_iter())
+            .map(|(position, artist, role)| (position, artist, role.as_str().to_owned()))
+            .collect();
+        let sql = "SELECT position, artist_id, role FROM track_artist WHERE track_id = ?1";
+        let read = |row: &Row<'_>| Ok((row.get(0)?, row.get(1)?, row.get(2)?));
+        if self.details(sql, id, read)? == wanted {
+            return Ok(false);
+        }
+        self.tx
+            .prepare_cached("DELETE FROM track_artist WHERE track_id = ?1")?
+            .execute([id])?;
+        let mut insert = self.tx.prepare_cached(
+            "INSERT INTO track_artist(track_id, artist_id, role, position) VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for (position, artist, role) in wanted {
+            insert.execute(params![id, artist, role, position])?;
+        }
+        Ok(true)
+    }
+
+    fn track_genres(&self, id: i64, genres: &[String]) -> Result<bool, DbError> {
+        // By key, with the first spelling of each.
+        let mut wanted = BTreeMap::new();
+        for name in named(genres) {
+            wanted.entry(genre_key(name)).or_insert(name);
+        }
+        let sql = "SELECT g.name_key FROM track_genre x JOIN genre g ON g.id = x.genre_id WHERE x.track_id = ?1";
+        let stored: BTreeSet<String> = self.details(sql, id, |row| row.get(0))?;
+        if stored.iter().eq(wanted.keys()) {
+            return Ok(false);
+        }
+        self.tx
+            .prepare_cached("DELETE FROM track_genre WHERE track_id = ?1")?
+            .execute([id])?;
+        for (key, name) in wanted {
             let genre: i64 = self
                 .tx
                 .prepare_cached(
                     "INSERT INTO genre(name, name_key) VALUES (?1, ?2)
                      ON CONFLICT(name_key) DO UPDATE SET name = name RETURNING id",
                 )?
-                .query_row([name, &genre_key(name)], |row| row.get(0))?;
+                .query_row([name, &key], |row| row.get(0))?;
             self.tx
-                .prepare_cached(
-                    "INSERT OR IGNORE INTO track_genre(track_id, genre_id) VALUES (?1, ?2)",
-                )?
+                .prepare_cached("INSERT INTO track_genre(track_id, genre_id) VALUES (?1, ?2)")?
                 .execute([id, genre])?;
         }
-        for mood in track
-            .moods
-            .iter()
-            .map(|mood| mood.trim())
-            .filter(|mood| !mood.is_empty())
-        {
-            self.tx
-                .prepare_cached(
-                    "INSERT OR IGNORE INTO track_mood(track_id, mood, origin)
-                     VALUES (?1, ?2, 'source')",
-                )?
-                .execute(params![id, mood.to_lowercase()])?;
-        }
-        Ok(())
+        Ok(true)
     }
+
+    fn track_moods(&self, id: i64, moods: &[String]) -> Result<bool, DbError> {
+        let wanted: BTreeSet<String> = named(moods).map(str::to_lowercase).collect();
+        let sql = "SELECT mood FROM track_mood WHERE track_id = ?1";
+        if self.details(sql, id, |row| row.get(0))? == wanted {
+            return Ok(false);
+        }
+        self.tx
+            .prepare_cached("DELETE FROM track_mood WHERE track_id = ?1")?
+            .execute([id])?;
+        let mut insert = self.tx.prepare_cached(
+            "INSERT INTO track_mood(track_id, mood, origin) VALUES (?1, ?2, 'source')",
+        )?;
+        for mood in wanted {
+            insert.execute(params![id, mood])?;
+        }
+        Ok(true)
+    }
+
+    fn details<T: Ord>(
+        &self,
+        sql: &'static str,
+        id: i64,
+        read: impl Fn(&Row<'_>) -> Result<T, rusqlite::Error>,
+    ) -> Result<BTreeSet<T>, DbError> {
+        let mut query = self.tx.prepare_cached(sql)?;
+        let found = query.query_map([id], |row| read(row))?;
+        Ok(found.collect::<Result<_, _>>()?)
+    }
+}
+
+/// Tags hold empty names too.
+fn named(names: &[String]) -> impl Iterator<Item = &str> {
+    (names.iter().map(|name| name.trim())).filter(|name| !name.is_empty())
 }
 
 pub(super) fn table_of(kind: ItemKind) -> Result<&'static str, DbError> {
@@ -502,15 +592,15 @@ pub(super) fn artwork_row(
     let Some(artwork) = artwork.filter(|artwork| artwork.source == *source) else {
         return Ok(None);
     };
-    // The empty update makes RETURNING give the id of an existing row too.
-    let id = tx
-        .prepare_cached(
-            "INSERT INTO artwork(origin, origin_ref) VALUES (?1, ?2)
-             ON CONFLICT(origin, origin_ref) DO UPDATE SET origin = origin RETURNING id",
-        )?
-        .query_row(
-            params![sources::artwork_origin(source), &*artwork.remote_id],
-            |row| row.get(0),
-        )?;
-    Ok(Some(id))
+    let names: [&dyn ToSql; 2] = [&sources::artwork_origin(source), &&*artwork.remote_id];
+    let stored = tx
+        .prepare_cached("SELECT id FROM artwork WHERE origin = ?1 AND origin_ref = ?2")?
+        .query_row(names, |row| row.get(0))
+        .optional()?;
+    if stored.is_some() {
+        return Ok(stored);
+    }
+    tx.prepare_cached("INSERT INTO artwork(origin, origin_ref) VALUES (?1, ?2)")?
+        .execute(names)?;
+    Ok(Some(tx.last_insert_rowid()))
 }

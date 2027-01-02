@@ -2,8 +2,10 @@
 //!
 //! The index keeps no copy of the text. `search_ref` links its rows to tracks, albums and artists.
 
-use rove_types::ItemKind;
-use rusqlite::{Connection, params};
+use std::collections::HashSet;
+
+use rove_types::{ItemKind, SourceId};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::repo::browse::{self, AlbumRow, ArtistRow, MAX_PAGE, TrackRow};
 use crate::{DbError, WriteTx};
@@ -35,34 +37,69 @@ pub fn search(conn: &Connection, text: &str, limits: Limits) -> Result<Results, 
     let Some(query) = match_expression(text) else {
         return Ok(Results::default());
     };
-    let mut results = Results::default();
-    for id in ids(conn, "track", &query, limits.tracks)? {
-        results.tracks.extend(browse::track(conn, id)?);
-    }
-    for id in ids(conn, "album", &query, limits.albums)? {
-        results.albums.extend(browse::album(conn, id)?);
-    }
-    for id in ids(conn, "artist", &query, limits.artists)? {
-        results.artists.extend(browse::artist(conn, id)?);
-    }
-    Ok(results)
+    let [tracks, albums, artists] = ranked(conn, &query)?;
+    let hidden = hidden_sources(conn)?;
+    let shown = |source: &SourceId| !hidden.contains(source.as_str());
+    Ok(Results {
+        tracks: best(tracks, limits.tracks, |id| {
+            Ok(browse::track(conn, id)?.filter(|row| shown(&row.key.source)))
+        })?,
+        albums: best(albums, limits.albums, |id| {
+            Ok(browse::album(conn, id)?.filter(|row| shown(&row.key.source)))
+        })?,
+        artists: best(artists, limits.artists, |id| {
+            Ok(browse::artist(conn, id)?.filter(|row| shown(&row.key.source)))
+        })?,
+    })
 }
 
-fn ids(conn: &Connection, table: &str, query: &str, limit: u32) -> Result<Vec<i64>, DbError> {
+/// How well an item matches, where less is better, and its id.
+type Hit = (f64, i64);
+
+/// The tracks, albums and artists that match, in no order.
+///
+/// One or two letters match most of a library, and nearly all the time goes into weighing the matches. So they are
+/// weighed once for all kinds, and only the rows that are shown are read.
+fn ranked(conn: &Connection, query: &str) -> Result<[Vec<Hit>; 3], DbError> {
+    // A hit in the title weighs more than one in the artist, and that more than one in the album.
+    let mut statement = conn.prepare_cached(
+        "SELECT r.kind, bm25(search, 10.0, 4.0, 2.0), r.entity_id
+         FROM search JOIN search_ref r ON r.rowid = search.rowid WHERE search MATCH ?1",
+    )?;
+    let mut found: [Vec<Hit>; 3] = Default::default();
+    let mut rows = statement.query([query])?;
+    while let Some(row) = rows.next()? {
+        let kind = match row.get_ref(0)?.as_str().unwrap_or_default() {
+            "track" => 0,
+            "album" => 1,
+            "artist" => 2,
+            _ => continue,
+        };
+        found[kind].push((row.get(1)?, row.get(2)?));
+    }
+    Ok(found)
+}
+
+/// The best `limit` of the hits for which `read` finds a row to show.
+fn best<T>(
+    mut hits: Vec<Hit>,
+    limit: u32,
+    read: impl Fn(i64) -> Result<Option<T>, DbError>,
+) -> Result<Vec<T>, DbError> {
+    let limit = limit.min(MAX_PAGE) as usize;
     if limit == 0 {
         return Ok(Vec::new());
     }
-    // A hit in the title weighs more than one in the artist, and that more than one in the album.
-    let mut statement = conn.prepare_cached(&format!(
-        "SELECT r.entity_id FROM search JOIN search_ref r ON r.rowid = search.rowid
-         JOIN {table} e ON e.id = r.entity_id JOIN source s ON s.id = e.source_id
-         WHERE search MATCH ?1 AND r.kind = '{table}' AND s.enabled = 1
-         ORDER BY bm25(search, 10.0, 4.0, 2.0), r.entity_id LIMIT ?2"
-    ))?;
-    let ids = statement
-        .query_map(params![query, limit.min(MAX_PAGE)], |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
-    Ok(ids)
+    hits.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let rows = hits.into_iter().filter_map(|(_, id)| read(id).transpose());
+    rows.take(limit).collect()
+}
+
+/// The sources that are turned off. Nearly always there are none.
+fn hidden_sources(conn: &Connection) -> Result<HashSet<String>, DbError> {
+    let mut query = conn.prepare_cached("SELECT uid FROM source WHERE enabled = 0")?;
+    let uids = query.query_map([], |row| row.get(0))?;
+    Ok(uids.collect::<Result<_, _>>()?)
 }
 
 /// Turns typed text into an FTS5 expression, or `None` when there is nothing to look for.
@@ -92,17 +129,27 @@ pub(crate) fn index(
     artist: &str,
     album: &str,
 ) -> Result<(), DbError> {
-    // The empty update makes RETURNING give the id of an existing row too.
-    let rowid: i64 = tx
-        .prepare_cached(
-            "INSERT INTO search_ref(kind, entity_id) VALUES (?1, ?2)
-             ON CONFLICT(kind, entity_id) DO UPDATE SET kind = kind RETURNING rowid",
-        )?
-        .query_row(params![kind.as_str(), entity_id], |row| row.get(0))?;
-    tx.prepare_cached(
-        "INSERT OR REPLACE INTO search(rowid, title, artist, album) VALUES (?1, ?2, ?3, ?4)",
-    )?
-    .execute(params![rowid, title, artist, album])?;
+    let stored: Option<i64> = tx
+        .prepare_cached("SELECT rowid FROM search_ref WHERE kind = ?1 AND entity_id = ?2")?
+        .query_row(params![kind.as_str(), entity_id], |row| row.get(0))
+        .optional()?;
+    // FTS5 looks for the entry to replace in all its segments, so a new entry is added the short way.
+    let (rowid, sql) = match stored {
+        Some(rowid) => (
+            rowid,
+            "INSERT OR REPLACE INTO search(rowid, title, artist, album) VALUES (?1, ?2, ?3, ?4)",
+        ),
+        None => {
+            tx.prepare_cached("INSERT INTO search_ref(kind, entity_id) VALUES (?1, ?2)")?
+                .execute(params![kind.as_str(), entity_id])?;
+            (
+                tx.last_insert_rowid(),
+                "INSERT INTO search(rowid, title, artist, album) VALUES (?1, ?2, ?3, ?4)",
+            )
+        }
+    };
+    tx.prepare_cached(sql)?
+        .execute(params![rowid, title, artist, album])?;
     Ok(())
 }
 
