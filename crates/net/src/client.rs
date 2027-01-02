@@ -47,9 +47,9 @@ impl HttpClient {
 
     /// Gets the whole answer. Any status other than success is an error.
     ///
-    /// Identical GETs that overlap share one request and one answer, or one error.
+    /// Identical GETs that overlap share one request and one answer, or one error, unless the request says otherwise.
     pub async fn send(&self, request: Request) -> Result<Response, NetError> {
-        if !request.is_get() {
+        if !request.is_shared() {
             return self.inner.fetch(&request).await;
         }
         let inner = Arc::clone(&self.inner);

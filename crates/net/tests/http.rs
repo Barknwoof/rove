@@ -228,7 +228,7 @@ async fn an_unreachable_server_is_offline() {
         .send(Request::get(&url).unwrap())
         .await
         .unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Offline);
+    assert_eq!((error.kind, error.unsent), (ErrorKind::Offline, true));
 }
 
 #[tokio::test]
@@ -263,7 +263,7 @@ async fn a_truncated_body_is_an_error_and_is_fetched_again() {
     let server = Server::start(move |_, _| raw(cut)).await;
     let mut body = client().open(get(&server, "/")).await.unwrap();
     let error = read_all(&mut body).await.unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Offline);
+    assert_eq!((error.kind, error.unsent), (ErrorKind::Offline, false));
     assert_eq!((body.position(), body.total_bytes()), (3, Some(10)));
     assert_eq!(server.seen().len(), 1);
 }
@@ -399,6 +399,12 @@ async fn identical_gets_share_one_request() {
     );
     assert!(a.is_ok() && b.is_ok());
     assert_eq!(server.seen().len(), 6);
+    let (a, b) = tokio::join!(
+        client.send(get(&server, "/x").once()),
+        client.send(get(&server, "/x").once())
+    );
+    assert!(a.is_ok() && b.is_ok());
+    assert_eq!(server.seen().len(), 8);
 }
 
 #[tokio::test]
