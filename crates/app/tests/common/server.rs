@@ -35,7 +35,9 @@ pub struct Server {
 impl Server {
     /// With these files of `rove-audio` as songs.
     pub fn start(files: &[&str]) -> Self {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../audio/tests/fixtures");
+        // The desktop program uses this server as well, from its own folder.
+        let fixtures =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/audio/tests/fixtures");
         let songs = files.iter().enumerate().map(|(at, file)| {
             (
                 format!("Song {at}"),

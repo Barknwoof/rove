@@ -41,6 +41,11 @@ impl Sequence {
         &self.current
     }
 
+    /// The current track alone. The queued one is let go.
+    pub fn into_current(self) -> Decoder {
+        self.current
+    }
+
     pub fn seek(&mut self, frame: u64) -> Result<(), DecodeError> {
         self.current.seek(frame)
     }

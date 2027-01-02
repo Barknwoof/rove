@@ -5,17 +5,23 @@
 mod common;
 #[path = "common/server.rs"]
 mod server;
+#[path = "common/speaker.rs"]
+mod speaker;
 
-use common::{Bench, wait};
-use rove_app::{Rove, Synced, ViewKind};
+use std::sync::Arc;
+use std::time::Instant;
+
+use common::{Bench, PATIENCE, wait};
+use rove_app::{NowPlaying, PlayFrom, PlayProblem, Playback, Rove, Synced, TrackOrder, ViewKind};
 use rove_types::{ErrorKind, RoveError};
 use server::Server;
+use speaker::{Speaker, hear};
 
 const PASSWORD: &str = "pw-canary-7312";
 const FILES: [&str; 2] = ["joined/first.flac", "joined/second.flac"];
 
 fn tracks(rove: &Rove) -> u32 {
-    let order = rove_app::TrackOrder::Title;
+    let order = TrackOrder::Title;
     let view = rove.open_view(ViewKind::Tracks(order)).unwrap();
     rove.close_view(view.id);
     view.total
@@ -129,4 +135,90 @@ fn two_runs_for_one_server_do_not_mix() {
     assert!(first.is_ok() || second.is_ok(), "{first:?} {second:?}");
     assert_eq!(tracks(&rove), 2);
     wait(rove.sync_source(rove.new_operation(), id)).unwrap();
+}
+
+fn songs(row: u32) -> PlayFrom {
+    PlayFrom::Songs {
+        order: TrackOrder::Title,
+        row,
+    }
+}
+
+fn until(playback: &Playback, done: impl Fn(&Playback, NowPlaying) -> bool) {
+    let start = Instant::now();
+    while !playback
+        .now_playing()
+        .is_some_and(|now| done(playback, now))
+    {
+        assert!(start.elapsed() < PATIENCE, "{:?}", playback.now_playing());
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn songs_of_a_server_play_and_come_back_after_a_restart() {
+    let bench = Bench::new();
+    let server = Server::start(&["flac-16-2-44100.flac"; 3]);
+    let rove = bench.open();
+    let id = wait(rove.add_server(rove.new_operation(), server.login(PASSWORD))).unwrap();
+    wait(rove.sync_source(rove.new_operation(), id)).unwrap();
+    let speaker = Speaker::default();
+    let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
+    playback.play(songs(0)).unwrap();
+    hear(&playback, &speaker, "Song 0");
+    until(&playback, |playback, now| {
+        !now.waiting && playback.signal().is_some()
+    });
+    assert!(playback.signal().unwrap().path.lossless_source);
+    hear(&playback, &speaker, "Song 1");
+    assert_eq!(playback.problem(), None);
+    playback.toggle_pause();
+    playback.save_place().unwrap();
+    drop(playback);
+    rove.close().unwrap();
+    drop(rove);
+
+    let rove = bench.open();
+    let speaker = Speaker::default();
+    let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
+    playback.restore().unwrap();
+    until(&playback, |_, now| now.title == "Song 1" && now.paused);
+    playback.toggle_pause();
+    hear(&playback, &speaker, "Song 2");
+    drop(playback);
+    rove.close().unwrap();
+}
+
+#[test]
+fn a_server_that_is_away_pauses_playback_and_a_refusal_is_told_apart() {
+    let bench = Bench::new();
+    let server = Server::start(&["flac-16-2-44100.flac"; 2]);
+    let rove = bench.open();
+    let id = wait(rove.add_server(rove.new_operation(), server.login(PASSWORD))).unwrap();
+    wait(rove.sync_source(rove.new_operation(), id)).unwrap();
+    let speaker = Speaker::default();
+    let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
+
+    server.take_down(true);
+    playback.play(songs(0)).unwrap();
+    until(&playback, |playback, now| {
+        now.paused && playback.problem() == Some(PlayProblem::ServerAway)
+    });
+    assert_eq!(playback.now_playing().unwrap().title, "Song 0");
+
+    server.take_down(false);
+    server.refuse(true);
+    playback.toggle_pause();
+    until(&playback, |playback, now| {
+        now.paused && playback.problem() == Some(PlayProblem::ServerRefused)
+    });
+
+    // Signing in again is all it takes.
+    server.refuse(false);
+    wait(rove.add_server(rove.new_operation(), server.login(PASSWORD))).unwrap();
+    playback.toggle_pause();
+    hear(&playback, &speaker, "Song 1");
+    assert_eq!(playback.problem(), None);
+    drop(playback);
+    rove.close().unwrap();
 }

@@ -51,7 +51,9 @@ if [[ "${ready:-}" != yes ]]; then
   exit 1
 fi
 
-ROVE_NAVIDROME_URL="http://127.0.0.1:$port" ROVE_NAVIDROME_USER=admin ROVE_NAVIDROME_PASSWORD="$password" \
-  cargo test --locked -p rove-subsonic --test navidrome -- --ignored | tee "$work/tests.txt"
+export ROVE_NAVIDROME_URL="http://127.0.0.1:$port" ROVE_NAVIDROME_USER=admin ROVE_NAVIDROME_PASSWORD="$password"
+cargo test --locked -p rove-subsonic --test navidrome -- --ignored | tee "$work/tests.txt"
 # A filter that matches nothing also succeeds.
 grep -q '2 passed' "$work/tests.txt"
+cargo test --locked -p rove-app --test navidrome -- --ignored | tee "$work/tests.txt"
+grep -q '1 passed' "$work/tests.txt"

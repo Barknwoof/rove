@@ -81,7 +81,7 @@ pub struct Rove {
     config_write: Mutex<()>,
     operations: Arc<Operations>,
     gate: Arc<Gate>,
-    handle: Handle,
+    pub(crate) handle: Handle,
     /// `None` after closing.
     runtime: Mutex<Option<Runtime>>,
 }

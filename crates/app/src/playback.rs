@@ -1,28 +1,28 @@
 //! Playing what is in the library.
 //!
-//! A client makes one [`Playback`] with its way to the sound device. So far only files from local folders can be
-//! played.
+//! A client makes one [`Playback`] with its way to the sound device. It plays
+//! files from local folders and the stored files of servers.
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::UNIX_EPOCH;
 
 use rove_audio::{
-    Change, Evidence, MediaSource, OutputBackend, OutputError, RateChange, Repeat, SampleKind,
-    SignalPath,
+    Change, DecodeError, Evidence, MediaSource, OutputBackend, OutputError, RateChange, Repeat,
+    SampleKind, SignalPath,
 };
 use rove_db::repo::browse::{self, AlbumOrder, Page, TrackOrder, TrackRow};
 use rove_db::repo::queue::{self, Place, QueueEntry};
 use rove_db::repo::settings;
-use rove_engine::{Command, Ended, Engine, Event, Listen};
+use rove_engine::{Command, Ended, Engine, Event, Listen, Open, RemoteSource};
 use rove_intel::recorder;
 use rove_types::{ItemKey, ItemKind, RoveError, SourceId};
 
-use crate::folders::{LOCAL, root_of};
 use crate::session::Rove;
+use crate::streaming::{Origin, ServerTrack};
 use crate::{internal, lock};
 
 /// One queued track, with what is needed to play and name it.
@@ -32,7 +32,8 @@ struct PlayItem {
     index: usize,
     source: SourceId,
     remote_id: String,
-    path: PathBuf,
+    /// `None` for a track on a server.
+    file: Option<PathBuf>,
     /// Fixed here, so that a play counts for what was heard even if the file is replaced meanwhile.
     identity: i64,
     album_identity: Option<i64>,
@@ -108,6 +109,8 @@ pub struct NowPlaying {
     pub duration_ms: u64,
     pub position_ms: u64,
     pub paused: bool,
+    /// Nothing is heard because the server has not sent enough yet. It goes on by itself.
+    pub waiting: bool,
 }
 
 /// Why something was not heard. It stays until the next request to play.
@@ -117,12 +120,54 @@ pub enum PlayProblem {
     Track(String),
     Output(OutputError),
     DeviceLost,
+    /// The server does not answer. Playback is paused, and going on tries again.
+    ServerAway,
+    /// The server answers but refuses this login or cannot be trusted. Playback is paused.
+    ServerRefused,
 }
 
 #[derive(Default)]
 struct State {
     paused: bool,
     problem: Option<PlayProblem>,
+}
+
+/// Opens queued tracks for the engine.
+struct Opener {
+    /// Weak, because the engine must not keep the session open.
+    rove: Weak<Rove>,
+    runtime: tokio::runtime::Handle,
+    state: Arc<Mutex<State>>,
+}
+
+impl Open<PlayItem> for Opener {
+    fn open(&mut self, item: &PlayItem) -> std::io::Result<Box<dyn MediaSource>> {
+        let file = item.file.as_ref().ok_or(std::io::ErrorKind::NotFound)?;
+        match File::open(file) {
+            Ok(file) => Ok(Box::new(file)),
+            Err(error) => {
+                lock(&self.state).problem = Some(PlayProblem::Track(item.title.clone()));
+                Err(error)
+            }
+        }
+    }
+
+    fn remote(&mut self, item: &PlayItem) -> Option<RemoteSource> {
+        if item.file.is_some() {
+            return None;
+        }
+        let (state, title) = (Arc::clone(&self.state), item.title.clone());
+        let track = ServerTrack {
+            rove: Weak::clone(&self.rove),
+            key: ItemKey::new(
+                item.source.clone(),
+                ItemKind::Track,
+                item.remote_id.as_str(),
+            ),
+            unplayable: move || lock(&state).problem = Some(PlayProblem::Track(title.clone())),
+        };
+        Some(RemoteSource::start(Arc::new(track), &self.runtime))
+    }
 }
 
 pub struct Playback {
@@ -142,15 +187,10 @@ pub struct Playback {
 impl Playback {
     pub fn new(rove: Arc<Rove>, output: Box<dyn OutputBackend>) -> Result<Self, RoveError> {
         let state = Arc::new(Mutex::new(State::default()));
-        let failed = Arc::clone(&state);
-        let opener = move |item: &PlayItem| -> std::io::Result<Box<dyn MediaSource>> {
-            match File::open(&item.path) {
-                Ok(file) => Ok(Box::new(file)),
-                Err(error) => {
-                    lock(&failed).problem = Some(PlayProblem::Track(item.title.clone()));
-                    Err(error)
-                }
-            }
+        let opener = Opener {
+            rove: Arc::downgrade(&rove),
+            runtime: rove.handle.clone(),
+            state: Arc::clone(&state),
         };
         let clock = Arc::clone(&rove.clock);
         let (engine, heard) =
@@ -190,7 +230,22 @@ impl Playback {
                                 state.problem = Some(PlayProblem::Track(String::new()));
                             }
                         }
-                        Event::Started(_) | Event::Loaded(_) | Event::Resampling { .. } => {}
+                        Event::SourceLost(_, error) => {
+                            state.paused = true;
+                            let refused = matches!(
+                                error,
+                                DecodeError::Read(std::io::ErrorKind::ConnectionRefused)
+                            );
+                            state.problem = Some(if refused {
+                                PlayProblem::ServerRefused
+                            } else {
+                                PlayProblem::ServerAway
+                            });
+                        }
+                        Event::Started(_)
+                        | Event::Loaded(_)
+                        | Event::Loading(_)
+                        | Event::Resampling { .. } => {}
                     }
                 }
             })
@@ -441,7 +496,18 @@ impl Playback {
     }
 
     pub fn toggle_pause(&self) {
-        let paused = lock(&self.state).paused;
+        let mut state = lock(&self.state);
+        let paused = state.paused;
+        if paused
+            && matches!(
+                state.problem,
+                Some(PlayProblem::ServerAway | PlayProblem::ServerRefused)
+            )
+        {
+            // It is tried again, and told again if it is still so.
+            state.problem = None;
+        }
+        drop(state);
         self.send(if paused {
             Command::Resume
         } else {
@@ -497,6 +563,7 @@ impl Playback {
             duration_ms: item.duration_ms,
             position_ms: self.engine.position_ms(),
             paused: lock(&self.state).paused,
+            waiting: self.engine.waiting(),
         })
     }
 
@@ -518,10 +585,10 @@ impl Drop for Playback {
 }
 
 impl PlayItem {
-    fn new(index: usize, root: &Path, track: TrackRow, context: Option<Arc<str>>) -> Self {
+    fn new(index: usize, origin: &Origin, track: TrackRow, context: Option<Arc<str>>) -> Self {
         Self {
             index,
-            path: root.join(&*track.key.remote_id),
+            file: origin.file(&track.key),
             source: track.key.source,
             remote_id: track.key.remote_id.to_string(),
             identity: track.identity,
@@ -579,24 +646,22 @@ impl Rove {
         Ok(())
     }
 
-    /// The folder of each local source.
-    fn roots(&self) -> Result<HashMap<SourceId, PathBuf>, RoveError> {
-        Ok(self
-            .sources()?
-            .into_iter()
-            .filter(|source| source.kind == LOCAL)
-            .filter_map(|source| Some((source.id, root_of(&source.config_json)?)))
+    /// How the tracks of each source are reached.
+    fn origins(&self) -> Result<HashMap<SourceId, Origin>, RoveError> {
+        let sources = self.sources()?.into_iter();
+        Ok(sources
+            .filter_map(|source| Some((source.id.clone(), Origin::of(&source)?)))
             .collect())
     }
 
     /// The stored queue, as far as its tracks are still in the library, with where to be in it.
     fn stored_queue(&self) -> Result<Option<(Vec<PlayItem>, usize, u64)>, RoveError> {
-        let roots = self.roots()?;
+        let origins = self.origins()?;
         let Some((entries, place)) = self.db.read(queue::load)? else {
             return Ok(None);
         };
         // A source id that no longer parses belongs to nothing that could be played.
-        let ids: HashMap<&str, &SourceId> = roots.keys().map(|id| (id.as_str(), id)).collect();
+        let ids: HashMap<&str, &SourceId> = origins.keys().map(|id| (id.as_str(), id)).collect();
         let tracks = self.db.read(|conn| {
             let mut tracks = Vec::new();
             for (at, entry) in entries.iter().enumerate() {
@@ -614,7 +679,7 @@ impl Rove {
         let mut items = Vec::new();
         let (mut start, mut position_ms) = (0, 0);
         for (at, track, context) in tracks {
-            let Some(root) = roots.get(&track.key.source) else {
+            let Some(origin) = origins.get(&track.key.source) else {
                 continue;
             };
             if at < place.index {
@@ -624,7 +689,7 @@ impl Rove {
             if at == place.index {
                 position_ms = place.position_ms;
             }
-            items.push(PlayItem::new(items.len(), root, track, context));
+            items.push(PlayItem::new(items.len(), origin, track, context));
         }
         if items.is_empty() {
             return Ok(None);
@@ -633,9 +698,9 @@ impl Rove {
         Ok(Some((items, start, position_ms)))
     }
 
-    /// The tracks of `from` that are in local folders, and where among them to start.
+    /// The tracks of `from` that can be played, and where among them to start.
     fn queue_of(&self, from: PlayFrom) -> Result<(Vec<PlayItem>, usize), RoveError> {
-        let roots = self.roots()?;
+        let origins = self.origins()?;
         let (rows, row) = self.db.read(|conn| {
             Ok(match from {
                 PlayFrom::Albums { order, row } => {
@@ -656,7 +721,7 @@ impl Rove {
         let context: Arc<str> = from.context().into();
         let mut start = 0;
         for (at, track) in rows.into_iter().enumerate() {
-            let Some(root) = roots.get(&track.key.source) else {
+            let Some(origin) = origins.get(&track.key.source) else {
                 continue;
             };
             if at < row {
@@ -664,7 +729,7 @@ impl Rove {
             }
             items.push(PlayItem::new(
                 items.len(),
-                root,
+                origin,
                 track,
                 Some(Arc::clone(&context)),
             ));

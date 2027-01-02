@@ -15,6 +15,7 @@ mod providers;
 mod servers;
 mod session;
 mod sources;
+mod streaming;
 mod views;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod watching;
@@ -33,7 +34,7 @@ pub use rove_audio::{
 pub use rove_db::repo::browse::{AlbumOrder, AlbumRow, ArtistRow, TrackOrder, TrackRow};
 pub use rove_library::sync::Synced;
 pub use rove_provider::Capabilities;
-pub use servers::NewServer;
+pub use servers::{NewServer, ServerInfo};
 pub use session::{Platform, Rove, SystemClock, VersionInfo};
 pub use sources::{CredentialCleanup, NewSource, SourceInfo};
 pub use views::{MAX_PAGE, PageAnswer, ViewId, ViewInfo, ViewKind, ViewPage, ViewRows};

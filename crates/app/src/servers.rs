@@ -27,6 +27,15 @@ pub struct NewServer {
     pub password: Secret,
 }
 
+/// A server that was added.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerInfo {
+    pub id: SourceId,
+    pub name: String,
+    pub url: String,
+    pub user: String,
+}
+
 /// The address and the account of a server, as stored with its source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Place {
@@ -105,6 +114,23 @@ impl Drop for Syncing {
 }
 
 impl Rove {
+    /// In the user's order.
+    pub fn servers(&self) -> Result<Vec<ServerInfo>, RoveError> {
+        let sources = self.sources()?.into_iter();
+        Ok(sources
+            .filter(|source| source.kind == KIND)
+            .filter_map(|source| {
+                let place = Place::read(&source.config_json)?;
+                Some(ServerInfo {
+                    id: source.id,
+                    name: source.name,
+                    url: place.url,
+                    user: place.user,
+                })
+            })
+            .collect())
+    }
+
     /// Signs in to a server and, if that works, adds it. Nothing is stored if it does not. Read its music with
     /// [`sync_source`](Self::sync_source) afterwards. An account that was added before gets the new password
     /// instead. Does not block.

@@ -10,4 +10,9 @@ workspace = true
 
 [dependencies]
 rove-audio = { workspace = true }
+rove-provider = { workspace = true }
 rtrb = "0.4.1"
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }

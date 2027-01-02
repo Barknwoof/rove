@@ -3,58 +3,19 @@
 #![allow(clippy::unwrap_used)]
 
 mod common;
+#[path = "common/speaker.rs"]
+mod speaker;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::Bench;
 use rove_app::{
-    AlbumOrder, Change, FolderScan, Granted, OutputBackend, OutputError, OutputStream, PcmFormat,
-    PcmMut, PlayFrom, Playback, RateChange, Render, Repeat, Rove, SampleKind, TrackOrder, Verdict,
-    ViewKind,
+    AlbumOrder, Change, FolderScan, PcmMut, PlayFrom, Playback, RateChange, Repeat, Rove,
+    TrackOrder, Verdict, ViewKind,
 };
-
-type Held = Arc<Mutex<Option<Box<dyn Render>>>>;
-
-/// A device that plays when the test pulls.
-#[derive(Clone, Default)]
-struct Speaker(Held);
-
-struct Stream;
-
-impl OutputBackend for Speaker {
-    fn preferred_rate(&self) -> Option<u32> {
-        None
-    }
-
-    fn open(
-        &mut self,
-        _want: PcmFormat,
-        render: Box<dyn Render>,
-    ) -> Result<Box<dyn OutputStream>, OutputError> {
-        *self.0.lock().unwrap() = Some(render);
-        Ok(Box::new(Stream))
-    }
-}
-
-impl OutputStream for Stream {
-    fn set_running(&mut self, _running: bool) -> Result<(), OutputError> {
-        Ok(())
-    }
-
-    fn lost(&self) -> bool {
-        false
-    }
-
-    fn granted(&self) -> Option<Granted> {
-        Some(Granted {
-            name: "Test speaker".to_owned(),
-            sample: SampleKind::Int16,
-            spread: false,
-        })
-    }
-}
+use speaker::{Speaker, hear};
 
 fn copy_of_the_music(to: &Path) -> PathBuf {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../local/tests/music");
@@ -107,18 +68,6 @@ fn a_folder_is_read_and_read_again() {
     );
     assert_eq!(rove.sources().unwrap().len(), 1);
     rove.close().unwrap();
-}
-
-/// Pulls until the track named is playing.
-fn hear(playback: &Playback, speaker: &Speaker, title: &str) {
-    let start = Instant::now();
-    while playback.now_playing().is_none_or(|now| now.title != title) {
-        assert!(start.elapsed() < Duration::from_secs(10), "no {title}");
-        if let Some(render) = speaker.0.lock().unwrap().as_mut() {
-            render.render(PcmMut::I32(&mut [0; 64]));
-        }
-        std::thread::sleep(Duration::from_millis(1));
-    }
 }
 
 #[test]

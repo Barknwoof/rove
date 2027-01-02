@@ -4755,6 +4755,7 @@ dependencies = [
  "rove-types",
  "secret-service",
  "security-framework",
+ "serde_json",
  "slint",
  "slint-build",
  "tempfile",
@@ -4769,7 +4770,9 @@ name = "rove-engine"
 version = "0.1.0"
 dependencies = [
  "rove-audio",
+ "rove-provider",
  "rtrb",
+ "tokio",
 ]
 
 [[package]]

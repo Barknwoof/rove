@@ -1,0 +1,33 @@
+import { LineEdit } from "std-widgets.slint";
+import { Tokens } from "../tokens.slint";
+import { LabelText } from "text.slint";
+
+// A line of text to fill in, with its name above it.
+export component TextField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> example;
+    in property <bool> secret;
+    in property <bool> enabled: true;
+    in-out property <string> text <=> edit.text;
+    callback accepted();
+    // It took the keyboard focus. `top` is its position in the window.
+    callback item-focused(top: length, height: length);
+
+    spacing: Tokens.spacing-xs;
+    alignment: start;
+
+    LabelText { text: root.label; }
+    edit := LineEdit {
+        height: Tokens.size-control;
+        enabled: root.enabled;
+        input-type: root.secret ? InputType.password : InputType.text;
+        placeholder-text: root.example;
+        accessible-label: root.label;
+        accepted => { root.accepted(); }
+        changed has-focus => {
+            if (self.has-focus) {
+                root.item-focused(self.absolute-position.y, self.height);
+            }
+        }
+    }
+}

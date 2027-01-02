@@ -2,7 +2,10 @@
 
 mod library;
 mod playback;
+mod servers;
 mod start;
+#[path = "../../../../crates/app/tests/common/server.rs"]
+mod subsonic;
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, init_no_event_loop};
 use slint::platform::{Key, WindowEvent};

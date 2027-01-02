@@ -56,7 +56,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("resampling {from_hz} Hz to {to_hz} Hz");
             }
             Event::Ended => break,
-            Event::Loaded(_) | Event::Paused | Event::Resumed | Event::Stopped => {}
+            Event::SourceLost(entry, error) => {
+                return Err(format!("{} cannot be reached: {error}", name(entry)).into());
+            }
+            Event::Loaded(_)
+            | Event::Loading(_)
+            | Event::Paused
+            | Event::Resumed
+            | Event::Stopped => {}
         }
     }
     Ok(())

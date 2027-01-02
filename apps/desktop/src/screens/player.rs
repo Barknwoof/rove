@@ -18,6 +18,8 @@ use crate::ui::{Choice, FolderState, MainWindow, PlayTrouble, Player, RepeatMode
 const TICK: Duration = Duration::from_millis(200);
 /// Every how many ticks the place in the queue is stored, so that little of it is lost if the program is killed.
 const SAVE_EVERY: u32 = 25;
+/// After how many ticks without sound the bar says that it waits. Most tracks start sooner.
+const PATIENT: u32 = 5;
 
 /// Connects the bar. It is brought up to date for as long as the returned timer lives.
 pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Timer {
@@ -73,10 +75,16 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Timer {
     let timer = Timer::default();
     let weak = window.as_weak();
     let shared = Rc::clone(core);
-    let mut ticks = 0;
+    let (mut ticks, mut waited) = (0, 0);
     timer.start(TimerMode::Repeated, TICK, move || {
         if let Some(window) = weak.upgrade() {
-            show(&window.global::<Player>(), &shared);
+            let player = window.global::<Player>();
+            show(&player, &shared);
+            let waiting = shared
+                .now_playing()
+                .is_some_and(|now| now.waiting && !now.paused);
+            waited = if waiting { waited + 1 } else { 0 };
+            player.set_waiting(waited >= PATIENT);
         }
         ticks = (ticks + 1) % SAVE_EVERY;
         if ticks == 0 {
@@ -330,6 +338,8 @@ fn show(player: &Player<'_>, core: &Core) {
         Some(PlayProblem::Track(title)) => (PlayTrouble::Track, title),
         Some(PlayProblem::Output(_)) => (PlayTrouble::Output, String::new()),
         Some(PlayProblem::DeviceLost) => (PlayTrouble::DeviceLost, String::new()),
+        Some(PlayProblem::ServerAway) => (PlayTrouble::ServerAway, String::new()),
+        Some(PlayProblem::ServerRefused) => (PlayTrouble::ServerRefused, String::new()),
     };
     player.set_trouble(trouble);
     player.set_trouble_track(track.into());
