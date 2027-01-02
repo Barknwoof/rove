@@ -14,6 +14,7 @@ use tokio::task::{JoinError, JoinHandle};
 
 use crate::artwork::Covers;
 use crate::credentials::error_kind;
+use crate::downloads::Downloads;
 use crate::events::{Event, EventListener, Events, OperationOutcome};
 use crate::gate::Gate;
 use crate::operations::{Cancellation, OpId, Operations, Running};
@@ -82,6 +83,7 @@ pub struct Rove {
     pub(crate) telling: Mutex<HashSet<SourceId>>,
     pub(crate) turns: Turns,
     pub(crate) covers: Covers,
+    pub(crate) downloads: Downloads,
     config: Mutex<AppConfig>,
     /// Held while settings are written, so that the copy in memory follows the order of the writes.
     config_write: Mutex<()>,
@@ -126,6 +128,7 @@ impl Rove {
             telling: Mutex::default(),
             turns: Turns::default(),
             covers: Covers::new(platform.paths.cache()),
+            downloads: Downloads::new(platform.paths.downloads()),
             config: Mutex::new(config),
             config_write: Mutex::default(),
             operations: Arc::default(),

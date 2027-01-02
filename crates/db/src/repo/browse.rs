@@ -64,6 +64,8 @@ pub struct TrackRow {
     pub replay_gain: ReplayGain,
     pub starred_ms: Option<i64>,
     pub rating: Option<Rating>,
+    /// It plays without its server.
+    pub downloaded: bool,
     /// The album's cover.
     pub artwork: Option<ArtworkRef>,
 }
@@ -98,7 +100,8 @@ pub struct ArtistRow {
 const TRACK: &str = "SELECT s.uid, t.remote_id, w.origin_ref, t.id, t.identity_id, t.title,
     t.artist_text, t.album_id, a.title, a.identity_id, t.disc, t.number, t.duration_ms, t.codec,
     t.sample_rate, t.bit_depth, t.channels, t.rg_track_gain, t.rg_track_peak, t.rg_album_gain,
-    t.rg_album_peak, t.starred_ms, t.rating
+    t.rg_album_peak, t.starred_ms, t.rating, EXISTS (SELECT 1 FROM download d
+      WHERE d.source_id = t.source_id AND d.remote_id = t.remote_id AND d.state = 'done')
   FROM track t JOIN source s ON s.id = t.source_id LEFT JOIN album a ON a.id = t.album_id
   LEFT JOIN artwork w ON w.id = a.artwork_id AND w.origin = 'source:' || s.uid";
 
@@ -330,6 +333,7 @@ fn read_track(row: &Row<'_>) -> Result<TrackRow, rusqlite::Error> {
         },
         starred_ms: row.get(21)?,
         rating: read_rating(row, 22)?,
+        downloaded: row.get(23)?,
         artwork,
     })
 }

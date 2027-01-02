@@ -152,9 +152,25 @@ struct Opener {
     state: Arc<Mutex<State>>,
 }
 
+fn key_of(item: &PlayItem) -> ItemKey {
+    ItemKey::new(
+        item.source.clone(),
+        ItemKind::Track,
+        item.remote_id.as_str(),
+    )
+}
+
+impl Opener {
+    /// In a folder, or downloaded.
+    fn file(&self, item: &PlayItem) -> Option<PathBuf> {
+        let downloaded = || self.rove.upgrade()?.downloaded(&key_of(item));
+        item.file.clone().or_else(downloaded)
+    }
+}
+
 impl Open<PlayItem> for Opener {
     fn open(&mut self, item: &PlayItem) -> std::io::Result<Box<dyn MediaSource>> {
-        let file = item.file.as_ref().ok_or(std::io::ErrorKind::NotFound)?;
+        let file = self.file(item).ok_or(std::io::ErrorKind::NotFound)?;
         match File::open(file) {
             Ok(file) => Ok(Box::new(file)),
             Err(error) => {
@@ -165,17 +181,13 @@ impl Open<PlayItem> for Opener {
     }
 
     fn remote(&mut self, item: &PlayItem) -> Option<RemoteSource> {
-        if item.file.is_some() {
+        if self.file(item).is_some() {
             return None;
         }
         let (state, title) = (Arc::clone(&self.state), item.title.clone());
         let track = ServerTrack {
             rove: Weak::clone(&self.rove),
-            key: ItemKey::new(
-                item.source.clone(),
-                ItemKind::Track,
-                item.remote_id.as_str(),
-            ),
+            key: key_of(item),
             unplayable: move || lock(&state).problem = Some(PlayProblem::Track(title.clone())),
         };
         Some(RemoteSource::start(Arc::new(track), &self.runtime))
