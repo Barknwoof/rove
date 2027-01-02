@@ -5,8 +5,8 @@ use std::time::Instant;
 use super::subsonic::{Server, USER};
 use super::*;
 use crate::ui::{
-    Catalogue, Finder, Lyrics, LyricsState, Picker, PickerState, PlayTrouble, Player, ServerState,
-    ServerTrouble, Servers,
+    Catalogue, ChangeState, Finder, Lyrics, LyricsState, Picker, PickerState, PlayTrouble, Player,
+    ServerState, ServerTrouble, Servers,
 };
 
 fn click(window: &MainWindow, label: &str) {
@@ -449,4 +449,53 @@ fn a_song_goes_into_a_playlist_and_into_a_new_one() {
     assert_eq!(picker.get_state(), PickerState::Impossible);
     click(&window, "Cancel");
     assert!(!picker.get_open());
+}
+
+#[test]
+fn a_playlist_loses_a_song_gets_a_name_and_is_deleted() {
+    let server = Server::start(&["joined/first.flac", "joined/second.flac"]);
+    server.add_playlist("Night", &[1, 0, 1]);
+    let window = open();
+    add(&window, &server.url);
+    let catalogue = window.global::<Catalogue>();
+    catalogue.invoke_changed();
+    window.global::<Sections>().set_current(Section::Playlists);
+    settle();
+    settle();
+    assert!(!catalogue.get_can_change());
+    click(&window, "Night, 3 songs");
+    settle();
+    assert!(catalogue.get_can_change());
+    catalogue.invoke_take_out(0);
+    settle();
+    catalogue.invoke_changed();
+    settle();
+    let titles = || {
+        let rows = catalogue.get_rows();
+        rows.iter()
+            .map(|row| row.title.to_string())
+            .collect::<Vec<_>>()
+    };
+    let _ = titles();
+    settle();
+    assert_eq!(titles(), ["Song 0", "Song 1"]);
+
+    click(&window, "Rename");
+    catalogue.invoke_rename(" Day ".into());
+    settle();
+    assert_eq!(catalogue.get_inside_title(), "Day");
+    assert!(has_label(&window, "Rename"), "it no longer asks");
+
+    click(&window, "Delete");
+    assert_eq!(catalogue.get_depth(), 1, "it asks first");
+    server.take_down(true);
+    click(&window, "Delete playlist");
+    assert_eq!(catalogue.get_change(), ChangeState::Failed);
+    assert_eq!(catalogue.get_depth(), 1);
+    server.take_down(false);
+    click(&window, "Delete playlist");
+    catalogue.invoke_changed();
+    settle();
+    assert_eq!(catalogue.get_depth(), 0);
+    assert!(has_label(&window, "No playlists yet"));
 }

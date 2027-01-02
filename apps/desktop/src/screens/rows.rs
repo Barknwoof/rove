@@ -268,6 +268,7 @@ pub(super) fn playlist(row: PlaylistRow) -> Row {
         loaded: true,
         title: row.name.into(),
         is_playlist: true,
+        editable: row.editable,
         songs: i32::try_from(row.track_count).unwrap_or(i32::MAX),
         ..RowData::default()
     };

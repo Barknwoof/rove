@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use rove_app::{AlbumOrder, PlayFrom, TrackOrder, ViewKind};
+use rove_types::RoveError;
 use slint::{ComponentHandle as _, Model as _, ModelRc, SharedString};
 
 use super::Spawn;
@@ -11,7 +12,7 @@ use super::covers::Covers;
 use super::player;
 use super::rows::{PagedRows, track_of};
 use crate::core::Core;
-use crate::ui::{Catalogue, Finder, MainWindow, Rows, Section, Sections};
+use crate::ui::{Catalogue, ChangeState, Finder, MainWindow, Rows, Section, Sections};
 
 pub struct Library {
     window: slint::Weak<MainWindow>,
@@ -35,6 +36,8 @@ struct Inside {
     title: SharedString,
     /// Such as the artist and the year of an album.
     detail: SharedString,
+    /// A playlist that this account may change.
+    editable: bool,
     /// Where it was in its list, to come back to it.
     row: i32,
 }
@@ -153,6 +156,24 @@ impl Library {
             }
         });
         let weak = Rc::downgrade(&library);
+        catalogue.on_take_out(move |row| {
+            if let (Some(library), Ok(row)) = (weak.upgrade(), u32::try_from(row)) {
+                library.take_out(row);
+            }
+        });
+        let weak = Rc::downgrade(&library);
+        catalogue.on_rename(move |name| {
+            if let Some(library) = weak.upgrade() {
+                library.rename(&name);
+            }
+        });
+        let weak = Rc::downgrade(&library);
+        catalogue.on_delete_playlist(move || {
+            if let Some(library) = weak.upgrade() {
+                library.delete();
+            }
+        });
+        let weak = Rc::downgrade(&library);
         catalogue.on_changed(move || {
             if let Some(library) = weak.upgrade() {
                 library.changed();
@@ -215,6 +236,7 @@ impl Library {
         inside.push(Inside {
             what,
             title: data.title,
+            editable: data.editable,
             detail: details.join(" · ").into(),
             row: i32::try_from(row).unwrap_or(-1),
         });
@@ -228,6 +250,97 @@ impl Library {
                 }
             }));
         }
+    }
+
+    /// The open playlist, unless it is being changed already.
+    fn to_change(&self) -> Option<i64> {
+        let window = self.window.upgrade()?;
+        if window.global::<Catalogue>().get_change() == ChangeState::Telling {
+            return None;
+        }
+        match self.inside.borrow().last() {
+            Some(Inside {
+                what: What::Playlist(id),
+                editable: true,
+                ..
+            }) => Some(*id),
+            _ => None,
+        }
+    }
+
+    fn take_out(&self, row: u32) {
+        let named = (self.list.borrow().as_ref()).and_then(|list| list.named(row));
+        let track = named.and_then(|(_, data)| track_of(&data.key));
+        if let (Some(id), Some(track)) = (self.to_change(), track) {
+            // The list is read again once it is stored.
+            self.change(id, self.core.take_from_playlist(id, row, track), |_| ());
+        }
+    }
+
+    fn rename(&self, name: &str) {
+        let name = name.trim().to_owned();
+        if let (Some(id), false) = (self.to_change(), name.is_empty()) {
+            let renamed = self.core.rename_playlist(id, name.clone());
+            self.change(id, renamed, move |me| {
+                if let Some(last) = me.inside.borrow_mut().last_mut() {
+                    last.title = name.as_str().into();
+                }
+                if let Some(window) = me.window.upgrade() {
+                    window.global::<Catalogue>().set_inside_title(name.into());
+                }
+            });
+        }
+    }
+
+    fn delete(&self) {
+        if let Some(id) = self.to_change() {
+            self.change(id, self.core.delete_playlist(id), |me| {
+                if let Some(window) = me.window.upgrade() {
+                    let depth = me.inside.borrow().len();
+                    let section = window.global::<Sections>().get_current();
+                    me.leave(section, depth.saturating_sub(1));
+                }
+            });
+        }
+    }
+
+    /// Waits for a change to the open playlist. What follows only happens if it is still open then.
+    fn change(
+        &self,
+        id: i64,
+        asked: impl Future<Output = Result<(), RoveError>> + 'static,
+        then: impl FnOnce(&Self) + 'static,
+    ) {
+        let set = |me: &Self, state| {
+            if let Some(window) = me.window.upgrade() {
+                window.global::<Catalogue>().set_change(state);
+            }
+        };
+        set(self, ChangeState::Telling);
+        let me = self.me.clone();
+        (self.spawn)(Box::pin(async move {
+            let done = asked.await;
+            if let Err(error) = &done {
+                tracing::error!(%error, "a playlist was not changed");
+            }
+            let Some(me) = me.upgrade() else {
+                return;
+            };
+            let open = matches!(me.inside.borrow().last(), Some(Inside { what: What::Playlist(now), .. }) if *now == id);
+            if open {
+                set(
+                    &me,
+                    if done.is_ok() {
+                        ChangeState::None
+                    } else {
+                        ChangeState::Failed
+                    },
+                );
+                if done.is_ok() {
+                    then(&me);
+                }
+            }
+        }));
     }
 
     /// Goes back until only so many things are open.
@@ -305,6 +418,8 @@ impl Library {
             catalogue.set_inside_title(title(inside.last()).unwrap_or_default());
             let detail = inside.last().map(|one| one.detail.clone());
             catalogue.set_inside_detail(detail.unwrap_or_default());
+            catalogue.set_can_change(inside.last().is_some_and(|one| one.editable));
+            catalogue.set_change(ChangeState::None);
             catalogue.set_outside_title(title(inside.iter().rev().nth(1)).unwrap_or_default());
             let rows = list.clone().map_or_else(ModelRc::default, ModelRc::from);
             catalogue.set_rows(rows);
