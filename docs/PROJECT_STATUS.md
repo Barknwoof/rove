@@ -44,14 +44,16 @@ Started on 2026-12-29. Screen reader checks do not hold it up (owner's decision)
 | Gapless joins, play queue with repeat and shuffle | Done, tested |
 | Playback engine and desktop output (shared mode, default device) | Done, tested against a virtual device; on Linux the output was captured from an ALSA file device and matches the file. **Not heard on real hardware** |
 | Resampling when the device refuses a rate or the next track has another, dither to 16 bits, volume | Done, tested on a virtual device |
+| Opus (libopus, spike S3) | Done, tested on a half-second sample. Building now needs CMake |
 | MP3, AAC-LC, ALAC, WAV and Vorbis | Done, tested on half-second samples. Known gap: the silence an AAC encoder adds is not cut, so AAC albums do not join without a gap |
 | Reading a music folder (music files and their tags) | Done, tested on small sample files. Read again at each start of the desktop app |
 | Queue and place in the track kept between runs, paused on return | Done, tested against a virtual device |
 | Desktop: add a folder, play from Songs or Albums, playback bar with seek and volume | Done, tested against a virtual device; seen once in a Linux window on a virtual display. The folder dialog itself has not been opened |
 | Choosing the sound device; signal path under the playback bar | Done, tested against a virtual device. Shared mode only. Switching between real devices is **untested** |
+| Watching music folders for changes (desktop) | Done, tested on Linux. The whole folder is read again after a change. macOS and Windows are left to CI |
 | Trying it | `cargo run --release -p rove-desktop`, then Add a music folder. Or `cargo run --release -p rove-desktop --example play -- one.flac two.flac` for the engine alone |
 
-Not done: the *Match track* setting, watching folders for changes, Opus, spikes S3 (Opus) and S4.
+Not done: the *Match track* setting, spike S4 (it needs a phone, see spikes/S4).
 
 ### A 20,000-file library
 Measured on 2026-12-30 in a 4-core Linux cloud container, release build without LTO, on small generated FLAC files that

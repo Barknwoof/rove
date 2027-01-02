@@ -13,9 +13,9 @@ use std::thread;
 use std::time::Duration;
 
 use rove_app::{
-    DeviceInfo, Event, EventListener, FolderScan, NowPlaying, OutputBackend, PageAnswer, Platform,
-    PlayFrom, PlayProblem, Playback, Rove, SecretState, Signal, SystemClock, ViewId, ViewInfo,
-    ViewKind,
+    DeviceInfo, Event, EventListener, FolderScan, FolderWatch, NowPlaying, OutputBackend,
+    PageAnswer, Platform, PlayFrom, PlayProblem, Playback, Rove, SecretState, Signal, SystemClock,
+    ViewId, ViewInfo, ViewKind,
 };
 use rove_output::DesktopOutput;
 use rove_platform::Paths;
@@ -86,6 +86,7 @@ fn ask_for_folder() -> Pin<Box<dyn Future<Output = Option<PathBuf>>>> {
 pub struct Core {
     rove: Arc<Rove>,
     playback: Arc<Playback>,
+    watch: Arc<FolderWatch>,
     pick_folder: PickFolder,
     list_devices: fn() -> Vec<DeviceInfo>,
     saving: Arc<Saving>,
@@ -159,6 +160,7 @@ impl Core {
             tracing::warn!(%error, "the last queue could not be brought back");
         }
         Ok(Self {
+            watch: Arc::new(FolderWatch::new(Arc::clone(&rove))),
             rove,
             playback: Arc::new(playback),
             pick_folder: devices.pick_folder,
@@ -253,6 +255,12 @@ impl Core {
         self.rove.run_blocking(Rove::rescan_music_folders)
     }
 
+    /// Watches the folders that are not watched yet, so that changes show while the program runs.
+    pub fn watch_folders(&self) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        let watch = Arc::clone(&self.watch);
+        self.rove.run_blocking(move |_| watch.refresh())
+    }
+
     /// Stores how far playback has come, in the background.
     pub fn save_place(&self) -> impl Future<Output = Result<(), RoveError>> + 'static {
         let playback = Arc::clone(&self.playback);
@@ -324,6 +332,7 @@ impl Core {
             tracing::error!(%error, "the place in the queue is lost");
         }
         self.playback.stop();
+        self.watch.stop();
         if let Err(error) = self.saving.store(&self.rove) {
             tracing::error!(%error, "the last change of the appearance is lost");
         }

@@ -1,6 +1,6 @@
 //! The audio core. It does no input or output of its own: it reads from whatever source the caller gives it.
 //!
-//! So far it holds decoding (TD-007: stock Symphonia, so far without Opus), gapless joins and the play queue.
+//! So far it holds decoding (TD-007: stock Symphonia, and libopus for Opus), gapless joins and the play queue.
 
 mod decode;
 mod dither;
