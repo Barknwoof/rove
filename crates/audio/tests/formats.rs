@@ -3,8 +3,9 @@
 #![allow(clippy::unwrap_used)]
 
 use std::fs::File;
+use std::io::Cursor;
 
-use rove_audio::Decoder;
+use rove_audio::{DecodeError, Decoder};
 
 const FRAMES: usize = 22_050;
 
@@ -14,6 +15,23 @@ fn open(name: &str) -> Decoder {
         env!("CARGO_MANIFEST_DIR")
     );
     Decoder::open(Box::new(File::open(path).unwrap())).unwrap()
+}
+
+/// The WAV file with this sample rate in its header, and with these lengths if they are given.
+fn wav_with(rate: u32, length: Option<u32>) -> Result<Decoder, DecodeError> {
+    let path = format!(
+        "{}/tests/fixtures/formats/tone.wav",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let mut file = std::fs::read(path).unwrap();
+    file[24..28].copy_from_slice(&rate.to_le_bytes());
+    if let Some(length) = length {
+        let data = file.windows(4).position(|name| name == b"data").unwrap();
+        for at in [4, data + 4] {
+            file[at..at + 4].copy_from_slice(&length.to_le_bytes());
+        }
+    }
+    Decoder::open(Box::new(Cursor::new(file)))
 }
 
 /// The rest of the stream, both channels interleaved.
@@ -105,4 +123,20 @@ fn opus_is_as_long_as_what_went_in_and_like_the_reference_decoder() {
         assert_eq!(tail.len(), whole.len() - from, "from {frame}");
         assert!(apart(&tail, &whole[from..]) < 0.001, "from {frame}");
     }
+}
+
+#[test]
+fn a_sample_rate_that_cannot_be_is_refused() {
+    for rate in [0, 1, u32::MAX] {
+        let error = wav_with(rate, None).err();
+        assert_eq!(error, Some(DecodeError::Unsupported), "{rate}");
+    }
+}
+
+/// As a program writes it that does not know the length beforehand.
+#[test]
+fn a_wav_of_unknown_length_plays_to_its_end() {
+    let mut decoder = wav_with(44_100, Some(u32::MAX)).unwrap();
+    assert_eq!(decoder.info().frames, None);
+    assert!(rest(&mut decoder) == rest(&mut open("tone.wav")));
 }

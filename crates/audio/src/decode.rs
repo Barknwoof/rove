@@ -1,6 +1,7 @@
 //! Turns an audio stream into integer samples and seeks to a given frame. For lossless formats both are exact.
 
 use std::io::{Seek, SeekFrom};
+use std::ops::RangeInclusive;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
@@ -54,6 +55,9 @@ pub struct StreamInfo {
     pub frames: Option<u64>,
 }
 
+/// Beyond these a header is wrong, and the rate would be divided by and decide how much memory is taken.
+const SAMPLE_RATES: RangeInclusive<u32> = 1_000..=768_000;
+
 /// What an Opus decoder needs of audio before a position to sound right there: 80 ms.
 const OPUS_PREROLL: u64 = 3840;
 
@@ -96,9 +100,13 @@ impl Decoder {
         let opus = (params.codec == CODEC_ID_OPUS).then(|| OpusHead::read(params));
         let delay = opus.map_or(0, |head| head.pre_skip);
         let info = StreamInfo {
-            sample_rate_hz: params.sample_rate.ok_or(DecodeError::Unsupported)?,
+            sample_rate_hz: params
+                .sample_rate
+                .filter(|rate| SAMPLE_RATES.contains(rate))
+                .ok_or(DecodeError::Unsupported)?,
             channels: channels
                 .and_then(|count| u16::try_from(count).ok())
+                .filter(|count| *count > 0)
                 .ok_or(DecodeError::Unsupported)?,
             // Lossy formats have no depth of their own; what they decode to is as fine as it gets.
             bits_per_sample: params.bits_per_sample.unwrap_or(32),
@@ -147,7 +155,17 @@ impl Decoder {
     pub fn next_block(&mut self, block: &mut Vec<i32>) -> Result<bool, DecodeError> {
         loop {
             let format = self.format.as_mut().ok_or(DecodeError::Seek)?;
-            let Some(packet) = format.next_packet()? else {
+            let packet = match format.next_packet() {
+                // A stream that does not say how long it is ends where its bytes do.
+                Err(Error::IoError(error))
+                    if self.info.frames.is_none()
+                        && error.kind() == std::io::ErrorKind::UnexpectedEof =>
+                {
+                    None
+                }
+                packet => packet?,
+            };
+            let Some(packet) = packet else {
                 self.ended = true;
                 block.clear();
                 return match self.info.frames {
