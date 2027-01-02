@@ -5,6 +5,7 @@
 use rove_db::Database;
 use rove_db::repo::{browse, marks, sources, sync_state};
 use rove_library::pending::{self, Change};
+use rove_library::playlists;
 use rove_library::sync::{self, CATALOGUE, Synced, Wanted};
 use rove_provider::{Cursor, Provider};
 use rove_testkit::{FakeLibrary, FakeProvider, now};
@@ -225,6 +226,49 @@ fn files_read_again_leave_the_favourites() {
         .unwrap();
     let starred = (bench.db).read(|conn| marks::starred(conn, &item)).unwrap();
     assert_eq!(starred, Some(5));
+}
+
+#[test]
+fn a_playlist_is_read_again_when_a_song_of_it_was_away() {
+    let bench = Bench::new(0);
+    let library = FakeLibrary::with_tracks(bench.source.clone(), 3);
+    let (mut playlist, _) = library.playlists[0].clone();
+    playlist.updated_ms = Some(7);
+    let mut songs = library.items.iter().filter_map(|item| match item {
+        Item::Track(track) => Some((**track).clone()),
+        _ => None,
+    });
+    let mut song = songs.next().unwrap();
+    song.recording_mbid = None;
+    playlist.track_count = Some(1);
+
+    let outdated = || {
+        let listed = [playlist.clone()];
+        let found = bench
+            .db
+            .read(|conn| playlists::outdated(conn, &bench.source, &listed, Wanted::News));
+        found.unwrap().len()
+    };
+    let scan = |items: Vec<Item>| {
+        let (source, all) = (bench.source.clone(), [playlist.clone()]);
+        let stored = bench.db.write(move |tx| {
+            sync::replace(tx, &source, &items, &[], 1)?;
+            playlists::finish(tx, &source, &all)
+        });
+        stored.unwrap();
+    };
+    let store = || {
+        let (source, list, song) = (bench.source.clone(), playlist.clone(), song.clone());
+        let stored = (bench.db).write(move |tx| playlists::store(tx, &source, &list, &[song]));
+        stored.unwrap();
+    };
+    store();
+    assert_eq!(outdated(), 0);
+    scan(Vec::new());
+    scan(vec![Item::Track(Box::new(song.clone()))]);
+    assert_eq!(outdated(), 1);
+    store();
+    assert_eq!(outdated(), 0);
 }
 
 #[test]
