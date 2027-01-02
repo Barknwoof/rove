@@ -2,6 +2,7 @@ import { Tokens } from "../tokens.slint";
 import { Catalogue } from "../catalogue.slint";
 import { FolderState, Player, PlayTrouble, RepeatMode, SignalVerdict } from "../player.slint";
 import { ActionButton } from "action-button.slint";
+import { Cover } from "cover.slint";
 import { LevelSlider } from "level-slider.slint";
 import { Pressable } from "pressable.slint";
 import { CaptionText, DetailText, LabelText } from "text.slint";
@@ -126,6 +127,14 @@ export component PlayerBar inherits VerticalLayout {
             padding: Tokens.spacing-md;
             spacing: Tokens.spacing-md;
 
+            VerticalLayout {
+                alignment: center;
+                Cover {
+                    width: Tokens.size-control;
+                    height: Tokens.size-control;
+                    picture: Player.cover;
+                }
+            }
             VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 2;

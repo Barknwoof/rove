@@ -13,7 +13,8 @@ use std::time::Instant;
 
 use common::{Bench, PATIENCE, wait};
 use rove_app::{
-    NowPlaying, PlayFrom, PlayProblem, Playback, Rove, Synced, TrackOrder, ViewKind, Wanted,
+    NowPlaying, PlayFrom, PlayProblem, Playback, Rove, SearchLimits, Synced, TrackOrder, ViewKind,
+    Wanted,
 };
 use rove_types::{ErrorKind, RoveError};
 use server::Server;
@@ -223,4 +224,32 @@ fn a_server_that_is_away_pauses_playback_and_a_refusal_is_told_apart() {
     assert_eq!(playback.problem(), None);
     drop(playback);
     rove.close().unwrap();
+}
+
+#[test]
+fn a_cover_is_kept_while_the_server_is_away_and_goes_with_it() {
+    let bench = Bench::new();
+    let server = Server::start(&FILES);
+    let rove = bench.open();
+    let id = wait(rove.add_server(rove.new_operation(), server.login(PASSWORD))).unwrap();
+    wait(rove.sync_source(rove.new_operation(), id.clone(), Wanted::News)).unwrap();
+    let limits = SearchLimits {
+        tracks: 1,
+        albums: 0,
+        artists: 0,
+    };
+    let track = rove.search("song", limits).unwrap().tracks.remove(0);
+    let cover = track.artwork.unwrap();
+    assert_eq!(
+        wait(rove.artwork(cover.clone(), 64)).unwrap(),
+        server::COVER
+    );
+    server.take_down(true);
+    assert_eq!(
+        wait(rove.artwork(cover.clone(), 64)).unwrap(),
+        server::COVER
+    );
+    assert!(wait(rove.artwork(cover.clone(), 65)).is_err());
+    rove.remove_source(&id).unwrap();
+    assert!(wait(rove.artwork(cover, 64)).is_err());
 }

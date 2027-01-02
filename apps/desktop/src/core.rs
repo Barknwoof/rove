@@ -21,7 +21,8 @@ use rove_app::{
 use rove_output::DesktopOutput;
 use rove_platform::Paths;
 use rove_types::config::{AppearanceConfig, ConfigError};
-use rove_types::{ItemKey, RoveError, SourceId, StorageErrorKind};
+use rove_types::{ArtworkRef, ItemKey, RoveError, SourceId, StorageErrorKind};
+use slint::{Rgba8Pixel, SharedPixelBuffer};
 
 use crate::platform::{DesktopPaths, open_secret_store, start_logging};
 
@@ -105,6 +106,26 @@ struct Saving {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+type Pixels = SharedPixelBuffer<Rgba8Pixel>;
+
+/// An image comes from a server, so its size is not trusted.
+fn decode(bytes: &[u8], side: u32) -> Option<Pixels> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes));
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+    let mut picture = reader.with_guessed_format().ok()?.decode().ok()?;
+    // A server may send the original instead.
+    if picture.width().max(picture.height()) > side {
+        picture = picture.thumbnail(side, side);
+    }
+    let picture = picture.into_rgba8();
+    let (width, height) = picture.dimensions();
+    Some(Pixels::clone_from_slice(picture.as_raw(), width, height))
 }
 
 impl Core {
@@ -299,6 +320,23 @@ impl Core {
         favourite: bool,
     ) -> impl Future<Output = Result<(), RoveError>> + 'static {
         self.rove.set_favourite(item, favourite)
+    }
+
+    /// A cover, decoded and no larger than `side` in pixels.
+    pub fn cover(
+        &self,
+        artwork: ArtworkRef,
+        side: u32,
+    ) -> impl Future<Output = Result<Pixels, RoveError>> + 'static {
+        let bytes = self.rove.artwork(artwork, side);
+        let rove = Arc::clone(&self.rove);
+        async move {
+            let bytes = bytes.await?;
+            let decoded = rove.run_blocking(move |_| {
+                decode(&bytes, side).ok_or(RoveError::InvalidInput { what: "cover" })
+            });
+            decoded.await
+        }
     }
 
     pub fn search(

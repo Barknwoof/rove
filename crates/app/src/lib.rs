@@ -4,6 +4,7 @@
 //! Calls on [`Rove`] block unless their name or documentation says otherwise, so a user interface
 //! goes through [`Rove::run_blocking`]. No text for display and no secret leaves this crate.
 
+mod artwork;
 mod credentials;
 mod events;
 mod favourites;

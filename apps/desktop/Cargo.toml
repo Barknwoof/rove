@@ -9,6 +9,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# Decodes covers. Slint brings it already.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 keyring.workspace = true
 # The folder dialog. On Linux it asks the desktop through its portal, so nothing links GTK.
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }

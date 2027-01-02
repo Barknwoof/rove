@@ -217,3 +217,24 @@ fn a_search_finds_albums_and_songs_and_plays_them() {
     }
     assert!(look("").is_empty());
 }
+
+#[test]
+fn covers_come_from_the_server_once_their_rows_are_shown() {
+    let server = Server::start(&["joined/first.flac"]);
+    let window = open();
+    add(&window, &server.url);
+    let catalogue = window.global::<Catalogue>();
+    catalogue.invoke_changed();
+    window.global::<Sections>().set_current(Section::Songs);
+    settle();
+    let start = Instant::now();
+    loop {
+        let cover = catalogue.get_rows().row_data(0).unwrap().cover;
+        settle();
+        if let Some(pixels) = cover.to_rgba8() {
+            assert_eq!(pixels.as_slice()[0], slint::Rgba8Pixel::new(0, 0, 255, 255));
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "no cover");
+    }
+}

@@ -48,6 +48,7 @@ Started on 2027-01-02. To try it: `cargo run --release -p rove-desktop`, then Se
 | `rove-subsonic`: search, favourites, ratings, play reports | Done. Passes the contract suite like the rest. So far only favourites are used |
 | Favourites: stored at once, and told to the server when it can be reached, also after a restart. Desktop: a heart on each song and in the player bar, and the Favourites list | Done for songs, tested. Albums and artists can be favourites in the core, but have no button |
 | Desktop: Search finds albums and songs while typing, also those of a server that is away | Done, tested. It looks in the local copy, not on the server |
+| Covers from a server, in the lists and the player bar. Up to 256 MB stay in the cache folder, for 30 days at most | Done, tested. Covers inside local files are not shown yet |
 | Playlists, lyrics, server queue | Not started |
 | Downloads, offline, stream cache | Not started |
 

@@ -4,19 +4,21 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use rove_app::{AlbumRow, ArtistRow, PageAnswer, TrackRow, ViewId, ViewInfo, ViewRows};
-use rove_types::{ItemKey, ItemKind, RoveError, SourceId};
-use slint::{Model, ModelNotify, ModelTracker};
+use rove_types::{ArtworkRef, ItemKey, ItemKind, RoveError, SourceId};
+use slint::{Image, Model, ModelNotify, ModelTracker};
 
 use super::Spawn;
+use super::covers::Covers;
 use super::pages::{PAGE, Pages, Request};
 use crate::core::Core;
 use crate::ui::RowData;
 
 pub struct PagedRows {
     core: Rc<Core>,
+    covers: Rc<Covers>,
     spawn: Spawn,
     view: ViewId,
-    pages: RefCell<Pages<RowData>>,
+    pages: RefCell<Pages<Row>>,
     notify: ModelNotify,
     /// Told after each read whether it failed.
     report: Box<dyn Fn(bool)>,
@@ -27,12 +29,14 @@ impl PagedRows {
     /// Takes over the view and closes it in the end.
     pub fn new(
         core: Rc<Core>,
+        covers: Rc<Covers>,
         spawn: Spawn,
         view: ViewInfo,
         report: impl Fn(bool) + 'static,
     ) -> Rc<Self> {
         Rc::new_cyclic(|me| Self {
             core,
+            covers,
             spawn,
             view: view.id,
             pages: RefCell::new(Pages::new(view.version, view.total)),
@@ -99,7 +103,7 @@ impl PagedRows {
     }
 
     /// Makes the interface ask again for the rows it shows, which are among those in memory.
-    fn show_again(&self) {
+    pub fn show_again(&self) {
         let held = self.pages.borrow().held();
         for first in held {
             self.changed(first, PAGE as usize);
@@ -135,7 +139,11 @@ impl Model for PagedRows {
         }
         let found = self.pages.borrow_mut().row(u32::try_from(row).ok()?);
         self.read_next();
-        Some(found.unwrap_or_default())
+        Some(
+            found
+                .map(|row| row.with_cover(&self.covers))
+                .unwrap_or_default(),
+        )
     }
 
     fn model_tracker(&self) -> &dyn ModelTracker {
@@ -143,7 +151,53 @@ impl Model for PagedRows {
     }
 }
 
-fn row_data(rows: ViewRows) -> Vec<RowData> {
+/// A row and the name of its cover.
+#[derive(Clone)]
+pub(super) struct Row {
+    data: RowData,
+    artwork: Option<ArtworkRef>,
+}
+
+impl Row {
+    fn with_cover(mut self, covers: &Covers) -> RowData {
+        self.data.cover = covers.get(self.artwork.as_ref());
+        self.data
+    }
+}
+
+/// A short list that is in memory as a whole.
+pub(super) struct FoundRows {
+    pub rows: Vec<Row>,
+    pub covers: Rc<Covers>,
+    pub notify: ModelNotify,
+}
+
+impl FoundRows {
+    pub fn show_again(&self) {
+        for row in 0..self.rows.len() {
+            self.notify.row_changed(row);
+        }
+    }
+}
+
+impl Model for FoundRows {
+    type Data = RowData;
+
+    fn row_count(&self) -> usize {
+        self.rows.len()
+    }
+
+    fn row_data(&self, row: usize) -> Option<RowData> {
+        let row = self.rows.get(row)?.clone();
+        Some(row.with_cover(&self.covers))
+    }
+
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        &self.notify
+    }
+}
+
+fn row_data(rows: ViewRows) -> Vec<Row> {
     match rows {
         ViewRows::Tracks(rows) => rows.into_iter().map(track).collect(),
         ViewRows::Albums(rows) => rows.into_iter().map(album).collect(),
@@ -151,8 +205,8 @@ fn row_data(rows: ViewRows) -> Vec<RowData> {
     }
 }
 
-pub(super) fn track(row: TrackRow) -> RowData {
-    RowData {
+pub(super) fn track(row: TrackRow) -> Row {
+    let data = RowData {
         loaded: true,
         key: track_key(&row.key.source, &row.key.remote_id).into(),
         title: row.title.into(),
@@ -161,6 +215,11 @@ pub(super) fn track(row: TrackRow) -> RowData {
         trailing: duration(row.duration_ms).into(),
         favourite: row.starred_ms.is_some(),
         is_album: false,
+        cover: Image::default(),
+    };
+    Row {
+        data,
+        artwork: row.artwork,
     }
 }
 
@@ -176,23 +235,32 @@ pub(super) fn track_of(key: &str) -> Option<ItemKey> {
     Some(ItemKey::new(source, ItemKind::Track, remote_id))
 }
 
-pub(super) fn album(row: AlbumRow) -> RowData {
+pub(super) fn album(row: AlbumRow) -> Row {
     let year = row.year.map(|year| year.to_string());
-    RowData {
+    let data = RowData {
         loaded: true,
         title: row.title.into(),
         artist: row.artist_text.into(),
         trailing: year.unwrap_or_default().into(),
         is_album: true,
         ..RowData::default()
+    };
+    Row {
+        data,
+        artwork: row.artwork,
     }
 }
 
-fn artist(row: ArtistRow) -> RowData {
-    RowData {
+fn artist(row: ArtistRow) -> Row {
+    let data = RowData {
         loaded: true,
         title: row.name.into(),
         ..RowData::default()
+    };
+    // The list of artists shows none.
+    Row {
+        data,
+        artwork: None,
     }
 }
 

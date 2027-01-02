@@ -19,7 +19,7 @@ use rove_db::repo::queue::{self, Place, QueueEntry};
 use rove_db::repo::settings;
 use rove_engine::{Command, Ended, Engine, Event, Listen, Open, RemoteSource};
 use rove_intel::recorder;
-use rove_types::{ItemKey, ItemKind, RoveError, SourceId};
+use rove_types::{ArtworkRef, ItemKey, ItemKind, RoveError, SourceId};
 
 use crate::session::Rove;
 use crate::streaming::{Origin, ServerTrack};
@@ -46,6 +46,7 @@ struct PlayItem {
     codec: String,
     sample_rate_hz: Option<u32>,
     bit_depth: Option<u16>,
+    artwork: Option<ArtworkRef>,
 }
 
 /// The key of the chosen device among the stored settings.
@@ -111,6 +112,7 @@ pub struct NowPlaying {
     pub remote_id: String,
     pub title: String,
     pub artist: String,
+    pub artwork: Option<ArtworkRef>,
     pub duration_ms: u64,
     pub position_ms: u64,
     pub paused: bool,
@@ -565,6 +567,7 @@ impl Playback {
             remote_id: item.remote_id,
             title: item.title,
             artist: item.artist,
+            artwork: item.artwork,
             duration_ms: item.duration_ms,
             position_ms: self.engine.position_ms(),
             paused: lock(&self.state).paused,
@@ -598,6 +601,7 @@ impl PlayItem {
             remote_id: track.key.remote_id.to_string(),
             identity: track.identity,
             album_identity: track.album_identity,
+            artwork: track.artwork,
             title: track.title,
             artist: track.artist_text,
             album: track.album_title,

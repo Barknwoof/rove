@@ -1,6 +1,7 @@
 //! Fills the screens from the core. Layout, wording and navigation live in `ui/`.
 
 mod appearance;
+mod covers;
 mod library;
 mod pages;
 mod player;
@@ -23,6 +24,7 @@ use slint::{ComponentHandle as _, Timer, TimerMode, Weak};
 
 use crate::core::{Core, StartError, Startup};
 use crate::ui::{App, AppInfo, Catalogue, LoginStorage, MainWindow, Problem, Stage};
+use covers::Covers;
 use library::Library;
 use search::Search;
 use servers::ServerList;
@@ -124,7 +126,8 @@ impl Screens {
         };
         app.set_login_storage(core.secret_state().into());
         appearance::connect(&window, &core, self.spawn);
-        let library = Library::connect(&window, &core, self.spawn);
+        let covers = Covers::new(&core, self.spawn);
+        let library = Library::connect(&window, &core, &covers, self.spawn);
         let weak = self.window.clone();
         core.listen(move |event| {
             if matches!(event, Event::Library(_) | Event::SourcesChanged) {
@@ -136,11 +139,11 @@ impl Screens {
         });
         library.refresh();
         let servers = ServerList::connect(&window, &core, self.spawn);
-        let player = player::connect(&window, &core, self.spawn);
+        let player = player::connect(&window, &core, &covers, self.spawn);
         self.state.replace(State::Ready {
             core: Rc::clone(&core),
             _library: library,
-            _search: Search::connect(&window, &core, self.spawn),
+            _search: Search::connect(&window, &core, &covers, self.spawn),
             _servers: servers,
             _player: player,
         });
