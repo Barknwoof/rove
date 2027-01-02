@@ -10,7 +10,7 @@ use rove_app::{
 use slint::{ComponentHandle as _, ModelRc, Timer, TimerMode, VecModel, Weak};
 
 use super::Spawn;
-use super::rows::duration;
+use super::rows::{duration, track_key};
 use crate::core::Core;
 use crate::ui::{Choice, FolderState, MainWindow, PlayTrouble, Player, RepeatMode, SignalVerdict};
 
@@ -307,6 +307,10 @@ fn play(core: &Rc<Core>, spawn: Spawn, from: PlayFrom) {
 fn show(player: &Player<'_>, core: &Core) {
     let now = core.now_playing();
     player.set_active(now.is_some());
+    let key = now
+        .as_ref()
+        .map(|now| track_key(&now.source, &now.remote_id));
+    player.set_playing_key(key.unwrap_or_default().into());
     if let Some(now) = now {
         player.set_paused(now.paused);
         player.set_title(now.title.into());

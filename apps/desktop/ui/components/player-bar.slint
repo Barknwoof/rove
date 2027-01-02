@@ -1,7 +1,7 @@
-import { Slider } from "std-widgets.slint";
 import { Tokens } from "../tokens.slint";
 import { FolderState, Player, PlayTrouble, RepeatMode, SignalVerdict } from "../player.slint";
 import { ActionButton } from "action-button.slint";
+import { LevelSlider } from "level-slider.slint";
 import { CaptionText, DetailText, LabelText } from "text.slint";
 
 // Says what went wrong or what is going on. It takes no room when there is nothing to say.
@@ -47,15 +47,11 @@ component SeekBar inherits VerticalLayout {
     HorizontalLayout {
         spacing: Tokens.spacing-sm;
         CaptionText { text: Player.elapsed; vertical-alignment: center; }
-        Slider {
+        LevelSlider {
             horizontal-stretch: 1;
-            maximum: 1;
             accessible-label: @tr("Position");
-            // Not a binding, which the first drag would break.
-            init => { self.value = Player.progress; }
-            released(value) => { Player.seek(value); }
-            property <float> progress: Player.progress;
-            changed progress => { self.value = self.progress; }
+            value: Player.progress;
+            chosen(value) => { Player.seek(value); }
         }
         CaptionText { text: Player.length; vertical-alignment: center; }
     }
@@ -145,12 +141,14 @@ export component PlayerBar inherits VerticalLayout {
             if !root.narrow: SeekBar { horizontal-stretch: 3; preferred-width: 0px; }
             VerticalLayout {
                 alignment: center;
-                Slider {
+                LevelSlider {
                     width: 2 * Tokens.size-touch-target;
-                    maximum: 1;
-                    value: Player.volume;
                     accessible-label: @tr("Volume");
-                    changed(value) => { Player.set-volume(value); }
+                    value: Player.volume;
+                    moved(value) => {
+                        Player.volume = value;
+                        Player.set-volume(value);
+                    }
                 }
             }
           }

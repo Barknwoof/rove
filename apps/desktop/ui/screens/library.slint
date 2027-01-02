@@ -65,6 +65,7 @@ component ListScreen {
             list := RowList {
                 label: root.info.title;
                 rows: Catalogue.rows;
+                playing-key: Player.playing-key;
                 has-second-line: root.info.section != Section.artists;
                 has-album: root.info.section == Section.songs;
                 activated => {

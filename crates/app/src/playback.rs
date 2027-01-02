@@ -101,6 +101,9 @@ impl PlayFrom {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NowPlaying {
+    /// The source and its own id of the track, as in the key of a [`TrackRow`].
+    pub source: SourceId,
+    pub remote_id: String,
     pub title: String,
     pub artist: String,
     pub duration_ms: u64,
@@ -553,6 +556,8 @@ impl Playback {
     pub fn now_playing(&self) -> Option<NowPlaying> {
         let item = self.engine.current()?;
         Some(NowPlaying {
+            source: item.source,
+            remote_id: item.remote_id,
             title: item.title,
             artist: item.artist,
             duration_ms: item.duration_ms,

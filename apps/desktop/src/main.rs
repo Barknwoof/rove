@@ -15,16 +15,39 @@ mod ui {
     slint::include_modules!();
 }
 
+use std::cell::OnceCell;
+use std::rc::{Rc, Weak};
+
 use slint::ComponentHandle as _;
+use slint::winit_030::winit::event_loop::ActiveEventLoop;
+use slint::winit_030::{CustomApplicationHandler, EventResult};
+
+/// Stores everything when the event loop ends. On macOS, Quit in the menu or the Dock ends the process right after
+/// that, so `run` never returns.
+struct CloseAtExit(Rc<OnceCell<Weak<screens::Screens>>>);
+
+impl CustomApplicationHandler for CloseAtExit {
+    fn exiting(&mut self, _: &ActiveEventLoop) -> EventResult {
+        if let Some(screens) = self.0.get().and_then(Weak::upgrade) {
+            screens.close();
+        }
+        EventResult::Propagate
+    }
+}
 
 fn main() -> Result<(), slint::PlatformError> {
     // Before the window, because both take time and neither needs the other.
     let startup = core::Startup::begin();
+    let at_exit = Rc::new(OnceCell::new());
+    slint::BackendSelector::new()
+        .with_winit_custom_application_handler(CloseAtExit(Rc::clone(&at_exit)))
+        .select()?;
     let window = ui::MainWindow::new()?;
     frame_times::record_if_asked(&window);
     let screens = screens::connect(&window, startup, screens::on_the_event_loop);
+    let _ = at_exit.set(Rc::downgrade(&screens));
     let result = window.run();
-    // Also after an error, so that nothing the user did is lost.
+    // Also after an error, so that nothing the user did is lost. The second time it does nothing.
     screens.close();
     result
 }

@@ -38,6 +38,8 @@ export global Player {
     in property <bool> paused;
     // Nothing has been heard for a while, because the server has not sent enough yet.
     in property <bool> waiting;
+    // The `key` of the row of the track, or empty.
+    in property <string> playing-key;
     in property <string> title;
     in property <string> artist;
     in property <string> elapsed;
