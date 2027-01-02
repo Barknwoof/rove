@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use common::{API_KEY, Kind, PASSWORD, Server, USER, file, password, provider};
 use rove_provider::{
-    ByteStream, Cursor, ErrorKind, Playback, Provider, ProviderError, Quality, StreamRequest,
-    StreamStart,
+    ByteStream, Cursor, ErrorKind, PlayReport, PlayState, Playback, PlayingNow, Provider,
+    ProviderError, Quality, SearchHits, SearchLimits, StreamRequest, StreamStart,
 };
 use rove_subsonic::{Login, SubsonicProvider};
 use rove_testkit::contract::{self, Options};
@@ -354,4 +354,91 @@ fn addresses_are_checked() {
         let provider = SubsonicProvider::new(source(), bad, password("x"), config());
         assert_eq!(provider.unwrap_err().kind, ErrorKind::Unsupported, "{bad}");
     }
+}
+
+#[tokio::test]
+async fn plays_arrive_with_their_times_and_a_status_never_counts() {
+    for (kind, status) in [
+        (Kind::plain(), "scrobble"),
+        (Kind::open(), "reportPlayback"),
+    ] {
+        let server = Server::start(kind).await;
+        let provider = server.provider();
+        let reports = provider.features().play_reports.unwrap();
+        let track = |id| key(&provider, ItemKind::Track, id);
+        let play = |id, started_ms| PlayReport {
+            track: track(id),
+            started_ms,
+        };
+        reports
+            .submit(&[play("so1", 1000), play("so0", 2000)])
+            .await
+            .unwrap();
+        let sent = server.seen().pop().unwrap();
+        let wanted = [
+            "submission=true",
+            "id=so1",
+            "time=1000",
+            "id=so0",
+            "time=2000",
+        ];
+        let sent: Vec<_> = (sent
+            .pairs
+            .iter()
+            .map(|(name, value)| format!("{name}={value}")))
+        .filter(|pair| wanted.contains(&&**pair))
+        .collect();
+        assert_eq!(sent, wanted);
+
+        let before = server.seen().len();
+        for state in [PlayState::Playing, PlayState::Stopped] {
+            let track = track("so2");
+            let status = PlayingNow {
+                track,
+                state,
+                position_ms: 5,
+            };
+            reports.playing_now(status).await.unwrap();
+        }
+        let told = server.seen().split_off(before);
+        // The plain API has no word for the end.
+        assert_eq!(told.len(), if status == "scrobble" { 1 } else { 2 });
+        for told in told {
+            assert_eq!(told.endpoint, status);
+            let quiet = [("submission", "false"), ("ignoreScrobble", "true")];
+            let value = |name: &str| told.values.get(name).map(String::as_str);
+            assert!(quiet.iter().any(|(name, off)| value(name) == Some(*off)));
+        }
+    }
+}
+
+#[tokio::test]
+async fn only_what_can_be_rated_and_found_is_asked_for() {
+    let plain = Server::start(Kind::plain()).await;
+    let provider = plain.provider();
+    let features = provider.features();
+    let album = key(&provider, ItemKind::Album, "al1");
+    let rated = features.ratings.unwrap().set_rating(&album, None).await;
+    assert_eq!(rated.unwrap_err().kind, ErrorKind::Unsupported);
+    assert_eq!(plain.count("setRating"), 0);
+    features
+        .favourites
+        .unwrap()
+        .set_favourite(&album, false)
+        .await
+        .unwrap();
+    let album = provider.catalogue().item(&album).await.unwrap();
+    assert!(matches!(album, Item::Album(album) if album.starred_ms.is_none()));
+
+    // An empty search would bring the whole library.
+    let limits = SearchLimits {
+        tracks: 9,
+        albums: 9,
+        artists: 9,
+    };
+    for text in ["", " \t", "\"\""] {
+        let hits = features.search.unwrap().search(text, limits).await;
+        assert_eq!(hits.unwrap(), SearchHits::default());
+    }
+    assert_eq!(plain.count("search3"), 0);
 }

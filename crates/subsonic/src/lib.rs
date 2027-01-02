@@ -9,6 +9,7 @@ mod auth;
 mod catalogue;
 mod client;
 mod cursor;
+mod features;
 mod map;
 mod stream;
 mod time;
@@ -94,6 +95,12 @@ impl Provider for SubsonicProvider {
     }
 
     fn features(&self) -> Features<'_> {
-        Features::default()
+        Features {
+            search: Some(self),
+            favourites: Some(self),
+            ratings: Some(self),
+            play_reports: Some(self),
+            ..Features::default()
+        }
     }
 }

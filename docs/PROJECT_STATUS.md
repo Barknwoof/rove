@@ -45,7 +45,8 @@ Started on 2027-01-02. To try it: `cargo run --release -p rove-desktop`, then Se
 | `rove-library`: sync into the database. `rove-app`: adding a server, keeping its login in the secret store | Done, tested against a provider and a small server in the tests. A run that is cut off goes on where it was |
 | Playing the stored files of a server | Done, tested against a virtual device and small servers in the tests. Tracks join without a gap, a seek fetches only what is missing, and a break in the network holds the place. If the server cannot be reached at all, playback pauses there instead of skipping on |
 | Desktop: the Servers screen adds, reads and removes servers. Each is asked for news at every start | Done, tested. Seen in a Linux window on a virtual display with a real Navidrome 0.66.0 |
-| Search, favourites, ratings, playlists, lyrics, play reports, server queue | Not started |
+| `rove-subsonic`: search, favourites, ratings, play reports | Done. Passes the contract suite like the rest. No client uses them yet |
+| Playlists, lyrics, server queue | Not started |
 | Downloads, offline, pending writes, stream cache | Not started |
 
 Known gaps of `rove-subsonic`:

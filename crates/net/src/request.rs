@@ -144,6 +144,13 @@ impl Request {
         self
     }
 
+    /// For a GET that changes something which must not happen twice. It is neither retried nor shared.
+    #[must_use]
+    pub fn once(mut self) -> Self {
+        self.idempotent = false;
+        self
+    }
+
     pub(crate) fn is_idempotent(&self) -> bool {
         self.idempotent
     }
