@@ -6,6 +6,7 @@
 
 pub mod browse;
 pub mod catalogue;
+pub mod facts;
 pub mod identity;
 pub mod marks;
 pub mod pending;

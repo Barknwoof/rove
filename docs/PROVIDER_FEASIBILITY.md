@@ -49,8 +49,8 @@ The specification also defines `getPodcastEpisode` [P, `opensubsonic/open-subson
 
 | Service | Key | Limits and terms | Use in Rove | Default |
 |---|---|---|---|---|
-| MusicBrainz | None; needs an identifying User-Agent | 1 request per second per client application; 503 beyond it, IP blocks possible [S] | IDs, release groups, original dates, credits | On, background, slow |
-| Cover Art Archive | None | Not researched | Missing artwork, by MBID | On |
+| MusicBrainz | None; needs an identifying User-Agent | 1 request per second per client application; 503 beyond it, IP blocks possible [S]. The web service is free for non-commercial use only; a paid Rove would need their plan | IDs, release groups, original dates, credits | On, background, slow |
+| Cover Art Archive | None | Its documentation (read 2027-01-02) names no limit; 503 beyond one. Rove keeps to two per second | Missing artwork, by MBID | On |
 | ListenBrainz | User token for writes | Not researched; honour its rate headers | Scrobbling, similar artists | Off until the user connects |
 | Last.fm | API key | Non-commercial; temporary storage only, 100 MB cap; terms text says non-scrobbling use needs a Pro account [S, verify] | Scrobbling only | Off until the user connects |
 | AcoustID | Application key | 3 requests per second; free for non-commercial; docs say lookups need a user key from 2027 [S] | Identify untagged local files | Off, opt-in |

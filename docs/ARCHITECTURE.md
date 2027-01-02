@@ -93,7 +93,7 @@ rove/
     local/src/        scan.rs watch.rs tags.rs stream.rs
     library/src/      sync.rs identity.rs search.rs downloads.rs pending.rs offline.rs
     intel/src/        record.rs stats.rs rules/ generators/ similar.rs explain.rs
-    metadata/src/     schedule.rs musicbrainz.rs coverart.rs lrclib.rs resolve.rs scrobble/
+    metadata/src/     musicbrainz.rs coverart.rs lrclib.rs lrc.rs names.rs resolve.rs store.rs (scrobble/ later)
     app/src/          session.rs events.rs views.rs operations.rs sources.rs credentials.rs library.rs providers.rs gate.rs
     ffi/              uniffi.toml src/core.rs records.rs rows.rs events.rs secrets.rs error.rs bin/uniffi-bindgen.rs (render_c.rs in Phase 2)
     testkit/          src/ fixtures/ tests/dependency_rules.rs
@@ -426,7 +426,7 @@ A new user has no history. Until about 200 plays exist, mixes lean on favourites
 1. Use MBIDs already in tags or sent by the server. No request is needed.
 2. Otherwise look up the **release** (artist, title, track count, durations), not each track. At one request per second, 1,500 albums take under an hour, even with two requests each; 20,000 single lookups take over five hours.
 3. Accept a match only above a confidence threshold with a clear lead over the second candidate. Otherwise store it as a suggestion for review.
-4. Write each value to `fact` with origin and confidence. Display priority: user edit, file tag or server, MusicBrainz, others. Original data is never overwritten, so removing an origin undoes it.
+4. Write each value to `fact` with origin and confidence. Fields of an album identity: `release_group`, `original_year`, `release_type`, `label`, `genres`, `cover`; of an artist identity: `mbid`, `genres`. `genres` is an array of `{"name", "key", "votes"}`, whose `key` is made like `genre.name_key`, so that other queries can join it with `json_each`. `genre` and `track_genre` hold only what tags and servers say. Display priority: user edit, file tag or server, MusicBrainz, others. Original data is never overwritten, so removing an origin undoes it.
 
 One scheduler per service enforces limits across the whole app: MusicBrainz 1 per second with an identifying User-Agent, LRCLIB within its published rate. `lookup` stops repeat requests, including for "not found". Work runs when idle, on unmetered networks by default, and never delays playback. Each service has its own switch, and its description says what is sent.
 

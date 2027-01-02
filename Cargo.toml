@@ -26,6 +26,7 @@ rove-local = { path = "crates/local" }
 rove-intel = { path = "crates/intel" }
 rove-library = { path = "crates/library" }
 rove-subsonic = { path = "crates/subsonic" }
+rove-metadata = { path = "crates/metadata" }
 
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
