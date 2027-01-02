@@ -20,9 +20,12 @@ pub use credentials::SecretState;
 pub use events::{Event, EventListener, LIBRARY_EVENT_INTERVAL, LibraryChange, OperationOutcome};
 pub use folders::FolderScan;
 pub use operations::{Cancellation, OpId};
-pub use playback::{NowPlaying, PlayFrom, PlayProblem, Playback};
+pub use playback::{NowPlaying, PlayFrom, PlayProblem, Playback, Signal};
 pub use providers::ProviderRegistry;
-pub use rove_audio::{OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, Render};
+pub use rove_audio::{
+    Change, DeviceInfo, Evidence, Granted, OutputBackend, OutputError, OutputStream, PcmFormat,
+    PcmMut, Render, SampleKind, SignalPath, Verdict,
+};
 /// The rows that views return, and their orders.
 pub use rove_db::repo::browse::{AlbumOrder, AlbumRow, ArtistRow, TrackOrder, TrackRow};
 pub use rove_provider::Capabilities;

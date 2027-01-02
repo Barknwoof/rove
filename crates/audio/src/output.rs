@@ -1,6 +1,6 @@
 //! What the audio core asks of a sound device (ARCHITECTURE.md section 6.4). `rove-output` implements it for desktops.
 //!
-//! So far: the default device, shared mode. Device choice, exclusive mode and the signal path are not here yet.
+//! So far: shared mode. Exclusive mode is not here yet.
 
 /// The shape of a stream of interleaved samples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,10 +32,36 @@ pub enum OutputError {
     Failed,
 }
 
+/// A device the user can choose.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceInfo {
+    /// Stays the same from one run to the next.
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SampleKind {
+    Float32,
+    Int32,
+    Int16,
+}
+
+/// What the device really gave, not what was asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Granted {
+    pub name: String,
+    pub sample: SampleKind,
+    /// One channel is played on two.
+    pub spread: bool,
+}
+
 pub trait OutputBackend: Send {
-    /// The rate the default device runs at by itself. Used when it refuses a file's rate.
+    /// Which device to open from now on. `None`, or one that is not there, means the system's default.
+    fn choose(&mut self, _id: Option<&str>) {}
+    /// The rate the device runs at by itself. Used when it refuses a file's rate.
     fn preferred_rate(&self) -> Option<u32>;
-    /// Opens the default device, paused.
+    /// Opens the device, paused.
     fn open(
         &mut self,
         want: PcmFormat,
@@ -48,4 +74,8 @@ pub trait OutputStream {
     fn set_running(&mut self, running: bool) -> Result<(), OutputError>;
     /// Whether the device has gone, for example unplugged.
     fn lost(&self) -> bool;
+    /// What was opened, if the backend can say.
+    fn granted(&self) -> Option<Granted> {
+        None
+    }
 }

@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use common::Bench;
 use rove_app::{
-    AlbumOrder, FolderScan, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, PlayFrom,
-    Playback, Render, Rove, TrackOrder, ViewKind,
+    AlbumOrder, Change, FolderScan, Granted, OutputBackend, OutputError, OutputStream, PcmFormat,
+    PcmMut, PlayFrom, Playback, Render, Rove, SampleKind, TrackOrder, Verdict, ViewKind,
 };
 
 type Held = Arc<Mutex<Option<Box<dyn Render>>>>;
@@ -44,6 +44,14 @@ impl OutputStream for Stream {
 
     fn lost(&self) -> bool {
         false
+    }
+
+    fn granted(&self) -> Option<Granted> {
+        Some(Granted {
+            name: "Test speaker".to_owned(),
+            sample: SampleKind::Int16,
+            spread: false,
+        })
     }
 }
 
@@ -222,6 +230,55 @@ fn the_queue_and_the_place_in_it_outlast_the_session() {
     assert!(playback.now_playing().unwrap().paused);
     playback.toggle_pause();
     hear(&playback, &speaker, "untagged");
+    drop(playback);
+    rove.close().unwrap();
+}
+
+#[test]
+fn the_signal_path_the_device_and_the_volume_are_known_and_kept() {
+    let bench = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    let rove = bench.open();
+    rove.add_music_folder(&copy_of_the_music(folder.path()))
+        .unwrap();
+    let speaker = Speaker::default();
+    let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
+    assert!(playback.signal().is_none());
+    assert_eq!(playback.output_device().unwrap(), None);
+    let from = PlayFrom::Songs {
+        order: TrackOrder::Title,
+        row: 0,
+    };
+    playback.play(from).unwrap();
+    hear(&playback, &speaker, "First Light");
+    let signal = playback.signal().unwrap();
+    assert_eq!(
+        (
+            signal.codec.as_str(),
+            signal.bit_depth,
+            signal.device.as_str()
+        ),
+        ("flac", Some(16), "Test speaker")
+    );
+    assert_eq!(signal.path.changes, []);
+    assert_eq!(signal.path.verdict(), Verdict::LosslessOutputUnknown);
+
+    playback.set_volume(0.5);
+    let signal = playback.signal().unwrap();
+    assert_eq!(signal.path.changes, [Change::Volume(0.5)]);
+    assert_eq!(signal.path.verdict(), Verdict::LosslessAltered);
+
+    playback
+        .set_output_device(Some("other".to_owned()))
+        .unwrap();
+    playback.save_place().unwrap();
+    drop(playback);
+    rove.close().unwrap();
+    drop(rove);
+    let rove = bench.open();
+    let playback = Playback::new(Arc::clone(&rove), Box::new(Speaker::default())).unwrap();
+    assert_eq!(playback.output_device().unwrap().as_deref(), Some("other"));
+    assert!((playback.volume() - 0.5).abs() < f32::EPSILON);
     drop(playback);
     rove.close().unwrap();
 }

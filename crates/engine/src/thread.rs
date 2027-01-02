@@ -6,11 +6,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use rove_audio::OutputBackend;
+use rove_audio::{Granted, OutputBackend, PcmFormat};
 
 use crate::{Command, Event, Open, Player};
 
 /// How long the thread sleeps between steps. The ring holds half a second.
+/// The shape a device was opened in, and what it says about itself.
+type Opened = (PcmFormat, Option<Granted>);
+
 const STEP: Duration = Duration::from_millis(10);
 
 /// A handle to the playback thread. Dropping it stops playback.
@@ -18,6 +21,7 @@ pub struct Engine<T> {
     commands: Option<Sender<Command<T>>>,
     position_ms: Arc<AtomicU64>,
     current: Arc<Mutex<Option<T>>>,
+    output: Arc<Mutex<Option<Opened>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -33,6 +37,8 @@ impl<T: Clone + Send + 'static> Engine<T> {
         let position = Arc::clone(&position_ms);
         let current = Arc::new(Mutex::new(None));
         let audible = Arc::clone(&current);
+        let output = Arc::new(Mutex::new(None));
+        let opened = Arc::clone(&output);
         let thread = std::thread::Builder::new()
             .name("rove-playback".to_owned())
             .spawn(move || {
@@ -46,6 +52,7 @@ impl<T: Clone + Send + 'static> Engine<T> {
                     }
                     player.tick();
                     position.store(player.position_ms().unwrap_or(0), Ordering::Relaxed);
+                    *opened.lock().unwrap_or_else(PoisonError::into_inner) = player.output();
                     for event in player.take_events() {
                         // Before the event goes out, so that whoever hears of it can ask what it was about.
                         match event {
@@ -68,6 +75,7 @@ impl<T: Clone + Send + 'static> Engine<T> {
             commands: Some(commands),
             position_ms,
             current,
+            output,
             thread: Some(thread),
         };
         Ok((engine, events))
@@ -83,6 +91,14 @@ impl<T: Clone + Send + 'static> Engine<T> {
     /// The item the device has reached, if any.
     pub fn current(&self) -> Option<T> {
         self.current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The device that is open, and at what rate and shape.
+    pub fn output(&self) -> Option<Opened> {
+        self.output
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()

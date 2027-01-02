@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rove_app::{
-    OutputBackend, OutputError, OutputStream, PcmFormat, Platform, Render, SystemClock,
+    DeviceInfo, Granted, OutputBackend, OutputError, OutputStream, PcmFormat, Platform, Render,
+    SampleKind, SystemClock,
 };
 use rove_platform::{Paths, SecretStoreError, SessionOnlySecrets};
 use rove_types::config::Accent;
@@ -83,6 +84,14 @@ impl OutputStream for Stream {
     fn lost(&self) -> bool {
         false
     }
+
+    fn granted(&self) -> Option<Granted> {
+        Some(Granted {
+            name: "Test speaker".to_owned(),
+            sample: SampleKind::Int32,
+            spread: false,
+        })
+    }
 }
 
 thread_local! {
@@ -108,6 +117,12 @@ fn open_core_with(
     let devices = Devices {
         output: Box::new(speaker),
         pick_folder: || Box::pin(std::future::ready(PICKED.with_borrow(Clone::clone))),
+        list_devices: || {
+            vec![DeviceInfo {
+                id: "test:headphones".to_owned(),
+                name: "Headphones".to_owned(),
+            }]
+        },
     };
     Core::open_with(platform, devices)
 }
@@ -292,8 +307,8 @@ fn every_accent_can_be_chosen_under_its_own_name() {
     let tokens = window.global::<Tokens>();
     let accents: Vec<_> = tokens.get_accents().iter().collect();
     let choices = with_role(&window, AccessibleRole::RadioButton);
-    // The three themes come first.
-    assert_eq!(choices.len(), 3 + accents.len());
+    // The three themes come first, and the two sound devices of the tests come last.
+    assert_eq!(choices.len(), 3 + accents.len() + 2);
     let stored: Vec<_> = ACCENTS.iter().map(|accent| format!("{accent:?}")).collect();
     let shown: Vec<_> = accents.iter().map(|accent| format!("{accent:?}")).collect();
     assert_eq!(stored, shown);

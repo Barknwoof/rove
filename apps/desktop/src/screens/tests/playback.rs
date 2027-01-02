@@ -5,7 +5,7 @@ use std::time::Instant;
 use rove_app::PcmMut;
 
 use super::*;
-use crate::ui::{Catalogue, FolderState, Player};
+use crate::ui::{Catalogue, FolderState, Player, SignalVerdict};
 
 /// Pulls from the device until the bar says `title`.
 fn hear(window: &Running, title: &str) {
@@ -60,6 +60,9 @@ fn a_folder_is_added_and_a_song_played() {
     settle();
     hear(&window, "First Light");
     let player = window.global::<Player>();
+    assert_eq!(player.get_source(), "FLAC · 16-bit · 8 kHz");
+    assert_eq!(player.get_device(), "Test speaker");
+    assert_eq!(player.get_verdict(), SignalVerdict::OutputUnknown);
     assert_eq!(player.get_artist(), "The Examples");
     assert!(!player.get_paused());
 
@@ -117,4 +120,18 @@ fn the_last_queue_is_back_after_a_restart() {
     assert!(player.get_paused());
     press_button(&window, "Play");
     hear(&window, "Second Wind");
+}
+
+#[test]
+fn a_sound_device_can_be_chosen_in_the_settings() {
+    let folder = Rc::new(tempfile::tempdir().unwrap());
+    let window = open_in(&folder);
+    window.global::<Sections>().set_current(Section::Settings);
+    settle();
+    assert!(has_label(&window, "System default"));
+    press_button(&window, "Headphones");
+    assert_eq!(window.global::<Player>().get_device_current(), 1);
+    drop(window);
+    let window = open_in(&folder);
+    assert_eq!(window.global::<Player>().get_device_current(), 1);
 }

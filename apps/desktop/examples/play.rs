@@ -18,7 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let opener = |path: &PathBuf| -> std::io::Result<Box<dyn MediaSource>> {
         Ok(Box::new(File::open(path)?))
     };
-    let (engine, events) = Engine::start(Box::new(DesktopOutput), Box::new(opener))?;
+    let (engine, events) = Engine::start(Box::new(DesktopOutput::default()), Box::new(opener))?;
     engine.send(Command::Play {
         items: files.clone(),
         start: 0,

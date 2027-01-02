@@ -13,8 +13,9 @@ use std::thread;
 use std::time::Duration;
 
 use rove_app::{
-    Event, EventListener, FolderScan, NowPlaying, OutputBackend, PageAnswer, Platform, PlayFrom,
-    PlayProblem, Playback, Rove, SecretState, SystemClock, ViewId, ViewInfo, ViewKind,
+    DeviceInfo, Event, EventListener, FolderScan, NowPlaying, OutputBackend, PageAnswer, Platform,
+    PlayFrom, PlayProblem, Playback, Rove, SecretState, Signal, SystemClock, ViewId, ViewInfo,
+    ViewKind,
 };
 use rove_output::DesktopOutput;
 use rove_platform::Paths;
@@ -71,6 +72,8 @@ pub type PickFolder = fn() -> Pin<Box<dyn Future<Output = Option<PathBuf>>>>;
 pub struct Devices {
     pub output: Box<dyn OutputBackend>,
     pub pick_folder: PickFolder,
+    /// The sound devices to choose from. It can take a moment.
+    pub list_devices: fn() -> Vec<DeviceInfo>,
 }
 
 fn ask_for_folder() -> Pin<Box<dyn Future<Output = Option<PathBuf>>>> {
@@ -84,6 +87,7 @@ pub struct Core {
     rove: Arc<Rove>,
     playback: Arc<Playback>,
     pick_folder: PickFolder,
+    list_devices: fn() -> Vec<DeviceInfo>,
     saving: Arc<Saving>,
     /// Keeps a second Rove away from the same data until this one has closed.
     lock: File,
@@ -119,8 +123,9 @@ impl Core {
             clock: Arc::new(SystemClock::default()),
         };
         let devices = Devices {
-            output: Box::new(DesktopOutput),
+            output: Box::new(DesktopOutput::default()),
             pick_folder: ask_for_folder,
+            list_devices: rove_output::devices,
         };
         let core = Self::open_with(platform, devices)?;
         // Only the kind, because the store's own message may name an account.
@@ -157,6 +162,7 @@ impl Core {
             rove,
             playback: Arc::new(playback),
             pick_folder: devices.pick_folder,
+            list_devices: devices.list_devices,
             saving: Arc::default(),
             lock: file,
         })
@@ -272,6 +278,32 @@ impl Core {
 
     pub fn seek_ms(&self, position: u64) {
         self.playback.seek_ms(position);
+    }
+
+    /// The sound devices and the chosen one, read in the background.
+    pub fn sound_devices(
+        &self,
+    ) -> impl Future<Output = Result<(Vec<DeviceInfo>, Option<String>), RoveError>> + 'static {
+        let (list, playback) = (self.list_devices, Arc::clone(&self.playback));
+        self.rove
+            .run_blocking(move |_| Ok((list(), playback.output_device()?)))
+    }
+
+    pub fn set_output_device(
+        &self,
+        id: Option<String>,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        let playback = Arc::clone(&self.playback);
+        self.rove
+            .run_blocking(move |_| playback.set_output_device(id))
+    }
+
+    pub fn volume(&self) -> f32 {
+        self.playback.volume()
+    }
+
+    pub fn signal(&self) -> Option<Signal> {
+        self.playback.signal()
     }
 
     pub fn set_volume(&self, volume: f32) {

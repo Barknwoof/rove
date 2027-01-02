@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use rove_audio::{
-    DecodeError, Decoder, EntryId, MediaSource, OutputBackend, OutputError, OutputStream,
+    DecodeError, Decoder, EntryId, Granted, MediaSource, OutputBackend, OutputError, OutputStream,
     PcmFormat, Queue, Repeat, Resampler, Sequence, Step, StreamInfo,
 };
 
@@ -55,6 +55,8 @@ pub enum Command<T> {
     /// Linear amplitude from 0 to 1. At 1 the samples are not touched.
     SetVolume(f32),
     Stop,
+    /// Plays on this device from now on; `None` is the system's default.
+    SetDevice(Option<String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,6 +181,36 @@ impl<T: Send> Player<T> {
         Some(mark.start_ms + frames * 1000 / u64::from(output.format.sample_rate_hz))
     }
 
+    /// The device that is open, and at what rate and shape.
+    pub fn output(&self) -> Option<(PcmFormat, Option<Granted>)> {
+        let output = self.output.as_ref()?;
+        Some((output.format, output.stream.granted()))
+    }
+
+    /// Lets go of the device and, unless paused, goes on where it was on the one now chosen.
+    fn move_to_device(&mut self, id: Option<&str>) {
+        self.backend.choose(id);
+        if self.output.is_none() {
+            return;
+        }
+        let position = self.position_ms().unwrap_or(0);
+        let entry = self.queue.current().map(|entry| entry.id);
+        self.stop();
+        if self.paused {
+            // As after a lost device: Resume opens it from here.
+            if let Some(entry) = entry {
+                self.marks.push_back(Mark {
+                    at: 0,
+                    entry,
+                    start_ms: position,
+                    announced: true,
+                });
+            }
+        } else {
+            self.play_current(position);
+        }
+    }
+
     pub fn handle(&mut self, command: Command<T>) {
         match command {
             Command::Play { items, start } => {
@@ -241,6 +273,7 @@ impl<T: Send> Player<T> {
                 self.volume
                     .store(volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
             }
+            Command::SetDevice(id) => self.move_to_device(id.as_deref()),
             Command::Stop => {
                 self.stop();
                 self.events.push(Event::Stopped);

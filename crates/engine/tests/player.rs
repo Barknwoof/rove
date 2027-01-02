@@ -20,6 +20,7 @@ struct Device {
     /// The only rate the device takes, if it is particular.
     only_rate: Option<u32>,
     opened: Vec<PcmFormat>,
+    chosen: Option<String>,
     played: Vec<i32>,
 }
 
@@ -29,6 +30,10 @@ struct Virtual(Arc<Mutex<Device>>);
 struct Stream(Virtual);
 
 impl OutputBackend for Virtual {
+    fn choose(&mut self, id: Option<&str>) {
+        self.0.lock().unwrap().chosen = id.map(str::to_owned);
+    }
+
     fn preferred_rate(&self) -> Option<u32> {
         self.0.lock().unwrap().only_rate
     }
@@ -387,4 +392,47 @@ fn a_device_that_is_never_full_does_not_keep_the_player() {
     returned
         .recv_timeout(std::time::Duration::from_secs(20))
         .expect("the tick ends");
+}
+
+#[test]
+fn another_device_can_be_chosen_while_playing() {
+    let device = Virtual::default();
+    let opener = |name: &&str| -> std::io::Result<Box<dyn MediaSource>> {
+        Ok(Box::new(File::open(path(name))?))
+    };
+    let mut player = Player::new(Box::new(device.clone()), Box::new(opener));
+    player.handle(Command::Play {
+        items: vec![WHOLE],
+        start: 0,
+    });
+    player.tick();
+    device.pull();
+    player.tick();
+    let heard = device.played().len();
+
+    player.handle(Command::SetDevice(Some("other".to_owned())));
+    assert_eq!(device.0.lock().unwrap().chosen.as_deref(), Some("other"));
+    assert_eq!(device.0.lock().unwrap().opened.len(), 2);
+    for _ in 0..200 {
+        player.tick();
+        device.pull();
+    }
+    // It goes on from the same millisecond, so at most a few frames are heard twice and none are missed.
+    let (all, played) = (decoded(WHOLE), device.played());
+    assert!(played.len() >= all.len(), "something was skipped");
+    assert!(played.len() < all.len() + 100, "too much was repeated");
+    assert_eq!(played[..heard], all[..heard]);
+    assert_eq!(played[played.len() - 1000..], all[all.len() - 1000..]);
+
+    // While paused the device is opened only when playing goes on.
+    player.handle(Command::Play {
+        items: vec![WHOLE],
+        start: 0,
+    });
+    player.handle(Command::Pause);
+    let opened = device.0.lock().unwrap().opened.len();
+    player.handle(Command::SetDevice(None));
+    assert_eq!(device.0.lock().unwrap().opened.len(), opened);
+    player.handle(Command::Resume);
+    assert_eq!(device.0.lock().unwrap().opened.len(), opened + 1);
 }

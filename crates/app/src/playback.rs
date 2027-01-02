@@ -8,9 +8,12 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use rove_audio::{MediaSource, OutputBackend, OutputError};
+use rove_audio::{
+    Change, Evidence, MediaSource, OutputBackend, OutputError, SampleKind, SignalPath,
+};
 use rove_db::repo::browse::{self, AlbumOrder, Page, TrackOrder, TrackRow};
 use rove_db::repo::queue::{self, Place, QueueEntry};
+use rove_db::repo::settings;
 use rove_engine::{Command, Engine, Event};
 use rove_types::{ItemKey, ItemKind, RoveError, SourceId};
 
@@ -29,6 +32,23 @@ struct PlayItem {
     title: String,
     artist: String,
     duration_ms: u64,
+    codec: String,
+    sample_rate_hz: Option<u32>,
+    bit_depth: Option<u16>,
+}
+
+/// The key of the chosen device among the stored settings.
+const DEVICE: &str = "output.device";
+
+/// What is playing, from the file to the device.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Signal {
+    /// In the file's own words, such as `flac`.
+    pub codec: String,
+    pub sample_rate_hz: Option<u32>,
+    pub bit_depth: Option<u16>,
+    pub device: String,
+    pub path: SignalPath,
 }
 
 /// Where a queue comes from.
@@ -70,6 +90,8 @@ pub struct Playback {
     state: Arc<Mutex<State>>,
     /// What is stored of the place in the queue, so that it is written only when it changes.
     saved: Mutex<Option<Place>>,
+    /// Linear amplitude, as last asked for. Stored with the place, not at each step of a slider.
+    volume: Mutex<f32>,
 }
 
 impl Playback {
@@ -114,11 +136,82 @@ impl Playback {
                 }
             })
             .map_err(|_| internal("playback could not be started"))?;
-        Ok(Self {
+        let playback = Self {
+            volume: Mutex::new(f32::from(rove.config().playback.volume_percent) / 100.0),
             rove,
             engine,
             state,
             saved: Mutex::default(),
+        };
+        if let Some(device) = playback.output_device()? {
+            playback.send(Command::SetDevice(Some(device)));
+        }
+        playback.send(Command::SetVolume(playback.volume()));
+        Ok(playback)
+    }
+
+    /// The chosen device. `None` is the system's default.
+    pub fn output_device(&self) -> Result<Option<String>, RoveError> {
+        let stored = self.rove.db.read(|conn| settings::get(conn, DEVICE))?;
+        Ok(stored.filter(|id| !id.is_empty()))
+    }
+
+    /// Plays on this device from now on, also after a restart.
+    pub fn set_output_device(&self, id: Option<String>) -> Result<(), RoveError> {
+        let stored = id.clone().unwrap_or_default();
+        self.send(Command::SetDevice(id));
+        self.rove
+            .db
+            .write(move |tx| settings::set(tx, DEVICE, &stored))?;
+        Ok(())
+    }
+
+    pub fn volume(&self) -> f32 {
+        *lock(&self.volume)
+    }
+
+    /// What is done to the sound, once a device is open.
+    pub fn signal(&self) -> Option<Signal> {
+        let item = self.engine.current()?;
+        let (format, granted) = self.engine.output()?;
+        let granted = granted?;
+        let mut changes = Vec::new();
+        if let Some(from) = item.sample_rate_hz
+            && from != format.sample_rate_hz
+        {
+            changes.push(Change::Resampled {
+                from,
+                to: format.sample_rate_hz,
+            });
+        }
+        let volume = self.volume();
+        if volume < 1.0 {
+            changes.push(Change::Volume(volume));
+        }
+        // A 32-bit float holds 24 bits.
+        let holds = match granted.sample {
+            SampleKind::Int32 => 32,
+            SampleKind::Float32 => 24,
+            SampleKind::Int16 => 16,
+        };
+        if let Some(from) = item.bit_depth.and_then(|bits| u8::try_from(bits).ok())
+            && from > holds
+        {
+            changes.push(Change::BitsReduced { from, to: holds });
+        }
+        if granted.spread {
+            changes.push(Change::Remixed);
+        }
+        Some(Signal {
+            path: SignalPath {
+                lossless_source: matches!(item.codec.as_str(), "flac" | "alac" | "pcm"),
+                changes,
+                output: Evidence::Unknown,
+            },
+            codec: item.codec,
+            sample_rate_hz: item.sample_rate_hz,
+            bit_depth: item.bit_depth,
+            device: granted.name,
         })
     }
 
@@ -149,6 +242,9 @@ impl Playback {
     /// Brings back the queue of the last run, paused where it was left. It does nothing when there is none, or when
     /// none of its tracks is in the library any more. It reads the library, so it blocks for a moment.
     pub fn restore(&self) -> Result<(), RoveError> {
+        if !self.rove.config().playback.restore_queue {
+            return Ok(());
+        }
         let Some((items, start, position_ms)) = self.rove.stored_queue()? else {
             return Ok(());
         };
@@ -163,6 +259,16 @@ impl Playback {
 
     /// Stores how far playback has come. Call it every few seconds and before closing.
     pub fn save_place(&self) -> Result<(), RoveError> {
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "between 0 and 100"
+        )]
+        let percent = (self.volume() * 100.0).round() as u8;
+        if self.rove.config().playback.volume_percent != percent {
+            self.rove
+                .update_config(|config| config.playback.volume_percent = percent)?;
+        }
         let Some(item) = self.engine.current() else {
             return Ok(());
         };
@@ -209,6 +315,12 @@ impl Playback {
 
     /// Linear amplitude from 0 to 1.
     pub fn set_volume(&self, volume: f32) {
+        let volume = if volume.is_nan() {
+            0.0
+        } else {
+            volume.clamp(0.0, 1.0)
+        };
+        *lock(&self.volume) = volume;
         self.send(Command::SetVolume(volume));
     }
 
@@ -244,6 +356,9 @@ impl PlayItem {
             title: track.title,
             artist: track.artist_text,
             duration_ms: track.duration_ms,
+            codec: track.codec.unwrap_or_default(),
+            sample_rate_hz: track.sample_rate_hz,
+            bit_depth: track.bit_depth,
         }
     }
 
