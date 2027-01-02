@@ -237,6 +237,9 @@ impl Rove {
         wanted: Wanted,
     ) -> Result<Synced, RoveError> {
         let provider = self.provider_of(id).await?;
+        // The user asked for it, so a login that was refused before is tried again.
+        let greeted = provider.probe().await;
+        greeted.map_err(|error| error.for_source(id.clone()))?;
         let source = id.clone();
         let mut place = self
             .in_background(move |rove| {
@@ -295,6 +298,12 @@ impl Rove {
             .map_err(|error| error.for_source(id.clone()))?;
         // If someone else was faster, theirs is used, so that a source has one connection limit.
         let _ = self.providers.add(Arc::new(provider));
+        let now = self.db.read(|conn| sources::get(conn, id))?;
+        if now.and_then(|source| source.credential_ref) != Some(reference) {
+            // The login was changed meanwhile.
+            self.providers.remove(id);
+            return self.make_provider(id);
+        }
         self.providers.get(id).ok_or(missing)
     }
 }

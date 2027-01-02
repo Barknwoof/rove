@@ -59,6 +59,10 @@ pub struct Keychain {
     pub items: Mutex<HashMap<String, Vec<u8>>>,
     pub locked: Mutex<bool>,
     pub persistence: Persistence,
+    /// The secret that was read last.
+    pub last_read: Mutex<Option<Vec<u8>>>,
+    /// Called once, after a secret was read and before the reader gets it.
+    pub after_read: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Keychain {
@@ -67,6 +71,8 @@ impl Keychain {
             items: Mutex::default(),
             locked: Mutex::new(false),
             persistence,
+            last_read: Mutex::default(),
+            after_read: Mutex::default(),
         })
     }
 
@@ -95,8 +101,13 @@ impl SecretStore for Keychain {
     }
     fn get(&self, reference: &SecretRef) -> Result<Option<SecretBytes>, SecretStoreError> {
         self.check()?;
-        let items = self.items.lock().unwrap();
-        Ok(items.get(reference.as_str()).cloned().map(SecretBytes::new))
+        let found = self.items.lock().unwrap().get(reference.as_str()).cloned();
+        self.last_read.lock().unwrap().clone_from(&found);
+        let after = self.after_read.lock().unwrap().take();
+        if let Some(after) = after {
+            after();
+        }
+        Ok(found.map(SecretBytes::new))
     }
     fn delete(&self, reference: &SecretRef) -> Result<(), SecretStoreError> {
         self.check()?;
