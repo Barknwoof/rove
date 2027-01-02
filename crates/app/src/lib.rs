@@ -30,7 +30,9 @@ pub use credentials::SecretState;
 pub use events::{Event, EventListener, LIBRARY_EVENT_INTERVAL, LibraryChange, OperationOutcome};
 pub use folders::FolderScan;
 pub use operations::{Cancellation, OpId};
-pub use playback::{NowPlaying, PlayFrom, PlayProblem, Playback, Signal};
+pub use playback::{
+    NowPlaying, PlayFrom, PlayProblem, Playback, PlaybackListener, QueuePage, QueueRow, Signal,
+};
 pub use providers::ProviderRegistry;
 pub use rove_audio::{
     Change, DeviceInfo, Evidence, Granted, OutputBackend, OutputError, OutputStream, PcmFormat,

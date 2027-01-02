@@ -3,7 +3,8 @@
 //! A client makes one [`Playback`] with its way to the sound device. It plays
 //! files from local folders and the stored files of servers.
 
-use std::collections::HashMap;
+mod queue;
+
 use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
@@ -14,9 +15,9 @@ use rove_audio::{
     Change, DecodeError, Evidence, MediaSource, OutputBackend, OutputError, RateChange, Repeat,
     SampleKind, SignalPath,
 };
-use rove_db::repo::browse::{self, AlbumOrder, Page, TrackOrder, TrackRow};
-use rove_db::repo::queue::{self, Place, QueueEntry};
-use rove_db::repo::{playlists, settings};
+use rove_db::repo::browse::{AlbumOrder, TrackOrder, TrackRow};
+use rove_db::repo::queue::QueueEntry;
+use rove_db::repo::settings;
 use rove_engine::{Command, Ended, Engine, Event, Listen, Open, RemoteSource};
 use rove_intel::recorder;
 use rove_library::pending;
@@ -27,11 +28,12 @@ use crate::session::Rove;
 use crate::streaming::{Origin, ServerTrack};
 use crate::{internal, lock};
 
+use queue::Stored;
+pub use queue::{QueuePage, QueueRow};
+
 /// One queued track, with what is needed to play and name it.
 #[derive(Clone, Debug)]
 struct PlayItem {
-    /// Where in the queue it was put.
-    index: usize,
     source: SourceId,
     remote_id: String,
     /// `None` for a track on a server.
@@ -117,6 +119,7 @@ pub struct NowPlaying {
     pub remote_id: String,
     pub title: String,
     pub artist: String,
+    pub album: Option<String>,
     pub artwork: Option<ArtworkRef>,
     pub duration_ms: u64,
     pub position_ms: u64,
@@ -141,6 +144,8 @@ pub enum PlayProblem {
 #[derive(Default)]
 struct State {
     paused: bool,
+    /// Nothing is current any more, because the queue has come to its end or playback was stopped.
+    ended: bool,
     problem: Option<PlayProblem>,
 }
 
@@ -152,24 +157,16 @@ struct Opener {
     state: Arc<Mutex<State>>,
 }
 
-fn key_of(item: &PlayItem) -> ItemKey {
-    ItemKey::new(
-        item.source.clone(),
-        ItemKind::Track,
-        item.remote_id.as_str(),
-    )
-}
-
 impl Opener {
     /// In a folder, or downloaded.
     fn file(&self, item: &PlayItem) -> Option<PathBuf> {
-        let downloaded = || self.rove.upgrade()?.downloaded(&key_of(item));
+        let downloaded = || self.rove.upgrade()?.downloaded(&item.key());
         item.file.clone().or_else(downloaded)
     }
 }
 
-impl Open<PlayItem> for Opener {
-    fn open(&mut self, item: &PlayItem) -> std::io::Result<Box<dyn MediaSource>> {
+impl Open<Arc<PlayItem>> for Opener {
+    fn open(&mut self, item: &Arc<PlayItem>) -> std::io::Result<Box<dyn MediaSource>> {
         let file = self.file(item).ok_or(std::io::ErrorKind::NotFound)?;
         match File::open(file) {
             Ok(file) => Ok(Box::new(file)),
@@ -180,26 +177,40 @@ impl Open<PlayItem> for Opener {
         }
     }
 
-    fn remote(&mut self, item: &PlayItem) -> Option<RemoteSource> {
+    fn remote(&mut self, item: &Arc<PlayItem>) -> Option<RemoteSource> {
         if self.file(item).is_some() {
             return None;
         }
         let (state, title) = (Arc::clone(&self.state), item.title.clone());
         let track = ServerTrack {
             rove: Weak::clone(&self.rove),
-            key: key_of(item),
+            key: item.key(),
             unplayable: move || lock(&state).problem = Some(PlayProblem::Track(title.clone())),
         };
         Some(RemoteSource::start(Arc::new(track), &self.runtime))
     }
 }
 
+/// Called when something about playback changed. See [`Playback::set_listener`].
+pub type PlaybackListener = Arc<dyn Fn() + Send + Sync>;
+
+type Listener = Arc<Mutex<Option<PlaybackListener>>>;
+
+fn tell(listener: &Listener) {
+    // Not called under the lock, because it may ask for another listener.
+    let listener = lock(listener).clone();
+    if let Some(listener) = listener {
+        listener();
+    }
+}
+
 pub struct Playback {
     rove: Arc<Rove>,
-    engine: Engine<PlayItem>,
+    engine: Engine<Arc<PlayItem>>,
     state: Arc<Mutex<State>>,
-    /// What is stored of the place in the queue, so that it is written only when it changes.
-    saved: Mutex<Option<Place>>,
+    /// What is stored of the queue, so that it is written only when it changes.
+    stored: Mutex<Stored>,
+    listener: Listener,
     /// Linear amplitude, as last asked for. Stored with the place, not at each step of a slider.
     volume: Mutex<f32>,
     rate_change: Arc<Mutex<RateChange>>,
@@ -233,6 +244,8 @@ impl Playback {
             })
             .map_err(|_| internal("playback could not be started"))?;
         let told = Arc::clone(&state);
+        let listener = Listener::default();
+        let listening = Arc::clone(&listener);
         // Ends when the engine does, which drops the sender.
         std::thread::Builder::new()
             .name("rove-playback-events".to_owned())
@@ -241,7 +254,11 @@ impl Playback {
                     let mut state = lock(&told);
                     match event {
                         Event::Paused => state.paused = true,
-                        Event::Resumed | Event::Ended | Event::Stopped => state.paused = false,
+                        Event::Resumed => state.paused = false,
+                        Event::Ended | Event::Stopped => {
+                            state.paused = false;
+                            state.ended = true;
+                        }
                         Event::DeviceLost => {
                             state.paused = true;
                             state.problem = Some(PlayProblem::DeviceLost);
@@ -266,11 +283,13 @@ impl Playback {
                                 PlayProblem::ServerAway
                             });
                         }
-                        Event::Started(_)
-                        | Event::Loaded(_)
-                        | Event::Loading(_)
-                        | Event::Resampling { .. } => {}
+                        Event::Started(_) | Event::Loaded(_) | Event::Loading(_) => {
+                            state.ended = false;
+                        }
+                        Event::Resampling { .. } | Event::QueueChanged | Event::Waiting(_) => {}
                     }
+                    drop(state);
+                    tell(&listening);
                 }
             })
             .map_err(|_| internal("playback could not be started"))?;
@@ -279,7 +298,8 @@ impl Playback {
             rove,
             engine,
             state,
-            saved: Mutex::default(),
+            stored: Mutex::default(),
+            listener,
             rate_change: Arc::default(),
             order: Arc::default(),
             history: Mutex::new(Some(history)),
@@ -297,6 +317,13 @@ impl Playback {
         }
         playback.restore_order()?;
         Ok(playback)
+    }
+
+    /// Calls this after the track, the pause, a problem, the waiting for a server, the queue, repeat or shuffle has
+    /// changed, and after a jump within a track, so that a client need not keep asking. In between, the position only
+    /// runs on with the clock. It is called on a thread of the core and has to return quickly.
+    pub fn set_listener(&self, listener: Option<PlaybackListener>) {
+        *lock(&self.listener) = listener;
     }
 
     /// The chosen device. `None` is the system's default.
@@ -347,6 +374,7 @@ impl Playback {
     pub fn set_repeat(&self, repeat: Repeat) {
         lock(&self.order).repeat = repeat;
         self.send(Command::SetRepeat(repeat));
+        tell(&self.listener);
     }
 
     pub fn shuffled(&self) -> bool {
@@ -440,7 +468,7 @@ impl Playback {
                 changes,
                 output: Evidence::Unknown,
             },
-            codec: item.codec,
+            codec: item.codec.clone(),
             sample_rate_hz: item.sample_rate_hz,
             bit_depth: item.bit_depth,
             device: granted.name,
@@ -456,19 +484,13 @@ impl Playback {
             });
         }
         *lock(&self.state) = State::default();
-        let place = Place {
-            index: start,
-            position_ms: 0,
-        };
-        let entries: Vec<QueueEntry> = items.iter().map(PlayItem::stored).collect();
-        self.send(Command::Play { items, start });
-        let now = self.rove.now_ms();
-        let mut saved = lock(&self.saved);
-        self.rove
-            .db
-            .write(move |tx| queue::save(tx, &entries, place, now))?;
-        *saved = Some(place);
-        Ok(())
+        // Before the database, because a write can wait for a folder being read.
+        let before = self.engine.queue().revision;
+        self.send(Command::Play {
+            items: items.clone(),
+            start,
+        });
+        self.store_queue(items, start, before)
     }
 
     /// Brings back the queue of the last run, paused where it was left. It does nothing when there is none, or when
@@ -477,15 +499,11 @@ impl Playback {
         if !self.rove.config().playback.restore_queue {
             return Ok(());
         }
-        let Some((items, start, position_ms)) = self.rove.stored_queue()? else {
+        let Some(restored) = self.rove.stored_queue()? else {
             return Ok(());
         };
         lock(&self.state).paused = true;
-        self.send(Command::Load {
-            items,
-            start,
-            position_ms,
-        });
+        self.load(restored);
         Ok(())
     }
 
@@ -501,41 +519,37 @@ impl Playback {
             self.rove
                 .update_config(|config| config.playback.volume_percent = percent)?;
         }
-        let Some(item) = self.engine.current() else {
-            return Ok(());
-        };
-        let place = Place {
-            index: item.index,
-            position_ms: self.engine.position_ms(),
-        };
-        let mut saved = lock(&self.saved);
-        if *saved != Some(place) {
-            let now = self.rove.now_ms();
-            self.rove
-                .db
-                .write(move |tx| queue::save_place(tx, place, now))?;
-            *saved = Some(place);
-        }
-        Ok(())
+        self.save_queue()
     }
 
     pub fn toggle_pause(&self) {
+        let paused = lock(&self.state).paused || lock(&self.state).ended;
+        self.set_paused(!paused);
+    }
+
+    /// Going on after the queue has come to its end starts it again.
+    pub fn set_paused(&self, pause: bool) {
+        if pause {
+            self.send(Command::Pause);
+            return;
+        }
         let mut state = lock(&self.state);
-        let paused = state.paused;
-        if paused
-            && matches!(
-                state.problem,
-                Some(PlayProblem::ServerAway | PlayProblem::ServerRefused)
-            )
-        {
+        if matches!(
+            state.problem,
+            Some(PlayProblem::ServerAway | PlayProblem::ServerRefused)
+        ) {
             // It is tried again, and told again if it is still so.
             state.problem = None;
         }
+        let ended = state.ended;
         drop(state);
-        self.send(if paused {
-            Command::Resume
+        self.send(if ended {
+            match self.start_again() {
+                Some(entry) => Command::Jump(entry),
+                None => return,
+            }
         } else {
-            Command::Pause
+            Command::Resume
         });
     }
 
@@ -580,11 +594,12 @@ impl Playback {
     pub fn now_playing(&self) -> Option<NowPlaying> {
         let item = self.engine.current()?;
         Some(NowPlaying {
-            source: item.source,
-            remote_id: item.remote_id,
-            title: item.title,
-            artist: item.artist,
-            artwork: item.artwork,
+            source: item.source.clone(),
+            remote_id: item.remote_id.clone(),
+            title: item.title.clone(),
+            artist: item.artist.clone(),
+            album: item.album.clone(),
+            artwork: item.artwork.clone(),
             duration_ms: item.duration_ms,
             position_ms: self.engine.position_ms(),
             paused: lock(&self.state).paused,
@@ -596,7 +611,7 @@ impl Playback {
         lock(&self.state).problem.clone()
     }
 
-    fn send(&self, command: Command<PlayItem>) {
+    fn send(&self, command: Command<Arc<PlayItem>>) {
         if !self.engine.send(command) {
             tracing::error!("playback has stopped working");
         }
@@ -610,9 +625,8 @@ impl Drop for Playback {
 }
 
 impl PlayItem {
-    fn new(index: usize, origin: &Origin, track: TrackRow, context: Option<Arc<str>>) -> Self {
+    fn new(origin: &Origin, track: TrackRow, context: Option<Arc<str>>) -> Self {
         Self {
-            index,
             file: origin.file(&track.key),
             source: track.key.source,
             remote_id: track.key.remote_id.to_string(),
@@ -630,6 +644,14 @@ impl PlayItem {
         }
     }
 
+    fn key(&self) -> ItemKey {
+        ItemKey::new(
+            self.source.clone(),
+            ItemKind::Track,
+            self.remote_id.as_str(),
+        )
+    }
+
     fn stored(&self) -> QueueEntry {
         QueueEntry {
             source: self.source.as_str().to_owned(),
@@ -643,12 +665,12 @@ impl PlayItem {
 
 impl Rove {
     /// Puts a track that was heard into the history, unless the listener has turned that off.
-    fn record_play(self: &Arc<Self>, listen: Listen<PlayItem>) -> Result<(), RoveError> {
+    fn record_play(self: &Arc<Self>, listen: Listen<Arc<PlayItem>>) -> Result<(), RoveError> {
         let history = self.config().history;
         if !history.record_plays {
             return Ok(());
         }
-        let item = listen.item;
+        let item = Arc::unwrap_or_clone(listen.item);
         let started = listen.started.duration_since(UNIX_EPOCH);
         let play = recorder::Listen {
             track_identity: item.identity,
@@ -685,110 +707,5 @@ impl Rove {
             self.tell_source(source);
         }
         Ok(())
-    }
-
-    /// How the tracks of each source are reached.
-    fn origins(&self) -> Result<HashMap<SourceId, Origin>, RoveError> {
-        let sources = self.sources()?.into_iter();
-        Ok(sources
-            .filter_map(|source| Some((source.id.clone(), Origin::of(&source)?)))
-            .collect())
-    }
-
-    /// The stored queue, as far as its tracks are still in the library, with where to be in it.
-    fn stored_queue(&self) -> Result<Option<(Vec<PlayItem>, usize, u64)>, RoveError> {
-        let origins = self.origins()?;
-        let Some((entries, place)) = self.db.read(queue::load)? else {
-            return Ok(None);
-        };
-        // A source id that no longer parses belongs to nothing that could be played.
-        let ids: HashMap<&str, &SourceId> = origins.keys().map(|id| (id.as_str(), id)).collect();
-        let tracks = self.db.read(|conn| {
-            let mut tracks = Vec::new();
-            for (at, entry) in entries.iter().enumerate() {
-                let Some(source) = ids.get(entry.source.as_str()) else {
-                    continue;
-                };
-                let id = entry.remote_id.as_str();
-                let key = ItemKey::new((*source).clone(), ItemKind::Track, id);
-                if let Some(track) = browse::track_by_key(conn, &key)? {
-                    tracks.push((at, track, entry.context.as_deref().map(Arc::from)));
-                }
-            }
-            Ok(tracks)
-        })?;
-        let mut items = Vec::new();
-        let (mut start, mut position_ms) = (0, 0);
-        for (at, track, context) in tracks {
-            let Some(origin) = origins.get(&track.key.source) else {
-                continue;
-            };
-            if at < place.index {
-                start += 1;
-            }
-            // If the track that was playing is gone, the one after it starts from its beginning.
-            if at == place.index {
-                position_ms = place.position_ms;
-            }
-            items.push(PlayItem::new(items.len(), origin, track, context));
-        }
-        if items.is_empty() {
-            return Ok(None);
-        }
-        let start = start.min(items.len() - 1);
-        Ok(Some((items, start, position_ms)))
-    }
-
-    /// The tracks of `from` that can be played, and where among them to start.
-    fn queue_of(&self, from: PlayFrom) -> Result<(Vec<PlayItem>, usize), RoveError> {
-        let origins = self.origins()?;
-        let context: Arc<str> = from.context().into();
-        let (rows, row) = self.db.read(|conn| {
-            Ok(match from {
-                PlayFrom::Album { id, row } => (browse::album_tracks(conn, id)?, row as usize),
-                PlayFrom::Playlist { id, row } => (playlists::all_tracks(conn, id)?, row as usize),
-                PlayFrom::Found { tracks, row } => {
-                    let (mut found, mut start) = (Vec::new(), 0);
-                    for (at, id) in tracks.into_iter().enumerate() {
-                        if at == row as usize {
-                            start = found.len();
-                        }
-                        // One can have gone since the search.
-                        found.extend(browse::track(conn, id)?);
-                    }
-                    (found, start)
-                }
-                PlayFrom::Albums { order, row } => {
-                    let page = Page {
-                        offset: row,
-                        limit: 1,
-                    };
-                    let tracks = match browse::albums(conn, order, page)?.rows.first() {
-                        Some(album) => browse::album_tracks(conn, album.id)?,
-                        None => Vec::new(),
-                    };
-                    (tracks, 0)
-                }
-                PlayFrom::Songs { order, row } => (browse::all_tracks(conn, order)?, row as usize),
-            })
-        })?;
-        let mut items = Vec::new();
-        let mut start = 0;
-        for (at, track) in rows.into_iter().enumerate() {
-            let Some(origin) = origins.get(&track.key.source) else {
-                continue;
-            };
-            if at < row {
-                start += 1;
-            }
-            items.push(PlayItem::new(
-                items.len(),
-                origin,
-                track,
-                Some(Arc::clone(&context)),
-            ));
-        }
-        let start = start.min(items.len().saturating_sub(1));
-        Ok((items, start))
     }
 }

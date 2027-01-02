@@ -15,4 +15,4 @@ pub use command::{Command, Event};
 pub use listen::{Ended, Listen};
 pub use player::{Open, Player};
 pub use remote::{Fetch, RemoteSource};
-pub use thread::{Engine, Told};
+pub use thread::{Engine, QueueState, Told};

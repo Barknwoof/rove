@@ -24,6 +24,17 @@ pub enum Command<T> {
     },
     AddNext(Vec<T>),
     AddLast(Vec<T>),
+    /// Plays this entry from its start, also when playback was paused or has ended.
+    Jump(EntryId),
+    /// Takes an entry out. If it was the current one, the one after it plays, or playback stops if there is none.
+    Remove(EntryId),
+    /// Moves an entry to this place in the playing order.
+    Move {
+        entry: EntryId,
+        to: usize,
+    },
+    /// Takes out everything after the current entry.
+    ClearUpcoming,
     SetRepeat(Repeat),
     SetShuffle(Option<u64>),
     /// Linear amplitude from 0 to 1. At 1 the samples are not touched.
@@ -59,4 +70,8 @@ pub enum Event {
     OutputFailed(OutputError),
     /// The source of this entry does not answer, so playback is paused there. Resume tries again.
     SourceLost(EntryId, DecodeError),
+    /// [`Engine::queue`](crate::Engine::queue) has other entries or another order. Only an engine tells it.
+    QueueChanged,
+    /// Whether the listener waits for the source of the current track. Only an engine tells it.
+    Waiting(bool),
 }
