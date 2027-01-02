@@ -20,6 +20,8 @@ pub struct PlaylistRow {
     pub track_count: u32,
     /// False when this account may not change it.
     pub editable: bool,
+    /// Whether the other accounts of the server see it, if it says so.
+    pub public: Option<bool>,
     pub artwork: Option<ArtworkRef>,
 }
 
@@ -126,12 +128,12 @@ fn write_header(
     let id = tx
         .prepare_cached(
             "INSERT INTO playlist(uid, source_id, remote_id, kind, name, updated_ms, comment,
-               editable, remote_count, artwork_id)
-             VALUES (?1, ?2, ?3, 'manual', ?4, ?5, ?6, ?7, ?8, ?9)
+               editable, remote_count, artwork_id, public)
+             VALUES (?1, ?2, ?3, 'manual', ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(source_id, remote_id) DO UPDATE SET name = excluded.name,
                updated_ms = excluded.updated_ms, comment = excluded.comment,
                editable = excluded.editable, remote_count = excluded.remote_count,
-               artwork_id = excluded.artwork_id
+               artwork_id = excluded.artwork_id, public = excluded.public
              RETURNING id",
         )?
         .query_row(
@@ -144,7 +146,8 @@ fn write_header(
                 playlist.comment,
                 playlist.editable,
                 playlist.track_count,
-                artwork
+                artwork,
+                playlist.public
             ],
             |row| row.get(0),
         )?;
@@ -153,7 +156,7 @@ fn write_header(
 
 const PLAYLIST: &str =
     "SELECT s.uid, p.remote_id, w.origin_ref, p.id, p.name, p.comment, p.editable,
-    (SELECT count(i.track_id) FROM playlist_item i WHERE i.playlist_id = p.id)
+    (SELECT count(i.track_id) FROM playlist_item i WHERE i.playlist_id = p.id), p.public
   FROM playlist p JOIN source s ON s.id = p.source_id AND s.enabled = 1
   LEFT JOIN artwork w ON w.id = p.artwork_id AND w.origin = 'source:' || s.uid";
 
@@ -171,6 +174,7 @@ fn read_playlist(row: &Row<'_>) -> Result<PlaylistRow, rusqlite::Error> {
         comment: row.get(5)?,
         editable: row.get(6)?,
         track_count: row.get(7)?,
+        public: row.get(8)?,
     })
 }
 
@@ -205,6 +209,12 @@ pub fn list(conn: &Connection, page: Page) -> Result<Rows<PlaylistRow>, DbError>
 pub fn rename(tx: &WriteTx<'_>, id: i64, name: &str) -> Result<(), DbError> {
     tx.prepare_cached("UPDATE playlist SET name = ?2 WHERE id = ?1")?
         .execute(params![id, name])?;
+    revision::bump(tx, &[ItemKind::Playlist].into())
+}
+
+pub fn set_public(tx: &WriteTx<'_>, id: i64, public: bool) -> Result<(), DbError> {
+    tx.prepare_cached("UPDATE playlist SET public = ?2 WHERE id = ?1")?
+        .execute(params![id, public])?;
     revision::bump(tx, &[ItemKind::Playlist].into())
 }
 

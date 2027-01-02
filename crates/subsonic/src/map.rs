@@ -68,6 +68,7 @@ pub(crate) fn playlist(
         track_count: from.song_count.and_then(|count| count.try_into().ok()),
         updated_ms: date(from.changed),
         editable: from.readonly.map_or(own, |readonly| !readonly),
+        public: from.public,
         artwork: artwork(source, from.cover_art),
     })
 }

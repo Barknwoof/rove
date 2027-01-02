@@ -171,7 +171,9 @@ fn songs_in_a_folder_are_not_downloaded() {
     rove.store_items(&source, vec![track(&source, 0)]).unwrap();
     let kept = songs(&rove)[0].0;
     wait(rove.download(kept)).unwrap();
-    let progress = rove.download_progress(kept).unwrap();
-    assert_eq!((progress.tracks, progress.waiting), (1, 0));
+    assert_eq!(
+        rove.download_progress(kept).unwrap(),
+        DownloadProgress::default()
+    );
     rove.close().unwrap();
 }

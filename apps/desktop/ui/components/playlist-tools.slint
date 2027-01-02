@@ -3,10 +3,11 @@ import { Catalogue, ChangeState } from "../catalogue.slint";
 import { ActionButton } from "action-button.slint";
 import { BodyText, CaptionText } from "text.slint";
 import { TextField } from "text-field.slint";
+import { Visibility } from "row-list.slint";
 
 enum Asking { nothing, name, delete }
 
-// Renaming and deleting the open playlist. Both ask in place.
+// Changing the open playlist as a whole. What needs an answer asks in place.
 export component PlaylistTools inherits VerticalLayout {
     private property <Asking> asking;
     private property <bool> ready: Catalogue.change != ChangeState.telling;
@@ -23,6 +24,10 @@ export component PlaylistTools inherits VerticalLayout {
         ActionButton {
             label: @tr("Rename");
             activated => { root.asking = Asking.name; }
+        }
+        if Catalogue.visibility != Visibility.unknown: ActionButton {
+            label: Catalogue.visibility == Visibility.everyone ? @tr("Make private") : @tr("Make public");
+            activated => { Catalogue.set-public(Catalogue.visibility != Visibility.everyone); }
         }
         ActionButton {
             label: @tr("Delete");
@@ -68,6 +73,11 @@ export component PlaylistTools inherits VerticalLayout {
                 activated => { root.asking = Asking.nothing; }
             }
         }
+    }
+    if root.asking == Asking.nothing && Catalogue.change == ChangeState.none && Catalogue.visibility != Visibility.unknown: CaptionText {
+        wrap: word-wrap;
+        text: Catalogue.visibility == Visibility.everyone ? @tr("Public: everyone with an account on the server sees it.")
+            : @tr("Private: only you see it.");
     }
     if Catalogue.change != ChangeState.none: CaptionText {
         wrap: word-wrap;

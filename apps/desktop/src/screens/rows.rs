@@ -13,7 +13,7 @@ use super::Spawn;
 use super::covers::Covers;
 use super::pages::{PAGE, Pages, Request};
 use crate::core::Core;
-use crate::ui::RowData;
+use crate::ui::{RowData, Visibility};
 
 /// Gives the title of a mix and a line about it.
 pub(super) type Words = Box<dyn Fn(&MixRow) -> (SharedString, SharedString)>;
@@ -231,6 +231,7 @@ pub(super) fn track(row: TrackRow) -> Row {
         album: row.album_title.unwrap_or_default().into(),
         trailing: duration(row.duration_ms).into(),
         favourite: row.starred_ms.is_some(),
+        downloaded: row.downloaded,
         cover: Image::default(),
         ..RowData::default()
     };
@@ -276,6 +277,11 @@ pub(super) fn playlist(row: PlaylistRow) -> Row {
         title: row.name.into(),
         is_playlist: true,
         editable: row.editable,
+        visibility: match row.public {
+            None => Visibility::Unknown,
+            Some(false) => Visibility::OnlyMe,
+            Some(true) => Visibility::Everyone,
+        },
         songs: i32::try_from(row.track_count).unwrap_or(i32::MAX),
         ..RowData::default()
     };

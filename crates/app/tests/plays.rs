@@ -36,7 +36,8 @@ fn play(rove: &Arc<Rove>, row: u32, until_ms: u64) {
         if let Some(render) = speaker.0.lock().unwrap().as_mut() {
             render.render(PcmMut::I32(&mut buffer));
         }
-        std::thread::sleep(Duration::from_micros(200));
+        // Slow enough for the engine to tell the place before the song is over, also on a busy machine.
+        std::thread::sleep(Duration::from_millis(2));
     }
     // Ends the play and waits until it is stored.
     playback.close();

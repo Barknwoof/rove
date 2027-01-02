@@ -45,13 +45,15 @@ impl Rove {
         Ok(found)
     }
 
-    /// Makes a playlist on a server, and gives its id here. All tracks must be of that server.
+    /// Makes a playlist on a server. All tracks must be of that server. It is made even if the server then does not
+    /// make it as private or public as asked, so compare what comes back.
     pub fn create_playlist(
         self: &Arc<Self>,
         source: SourceId,
         name: String,
+        public: bool,
         tracks: Vec<ItemKey>,
-    ) -> impl Future<Output = Result<i64, RoveError>> + Send + 'static {
+    ) -> impl Future<Output = Result<PlaylistRow, RoveError>> + Send + 'static {
         let rove = Arc::clone(self);
         self.run_operation(self.new_operation(), move |_| async move {
             let name = name_of(&name)?;
@@ -60,6 +62,18 @@ impl Rove {
             let feature = feature(&provider).map_err(failed)?;
             let mut playlist = feature.create(&name, &tracks).await.map_err(failed)?;
             // It is there now, so a failure from here on must not look as if it were not.
+            if playlist.public != Some(public) {
+                let edit = PlaylistEdit {
+                    public: Some(public),
+                    ..PlaylistEdit::default()
+                };
+                match feature.edit(&playlist.key, edit).await {
+                    Ok(()) => playlist.public = Some(public),
+                    Err(error) => {
+                        tracing::warn!(%error, "a new playlist is not as private or public as asked");
+                    }
+                }
+            }
             let tracks = feature.tracks(&playlist.key).await.unwrap_or_else(|error| {
                 tracing::warn!(%error, "a new playlist was not read");
                 // The next sync sees another time, and reads it.
@@ -67,11 +81,14 @@ impl Rove {
                 Vec::new()
             });
             rove.in_background(move |rove| {
-                let id = rove.write_library(move |tx| {
+                let made = rove.write_library(move |tx| {
                     playlists::store(tx, &playlist.key.source, &playlist, &tracks)?;
-                    stored::id_of(tx, &playlist.key)
+                    match stored::id_of(tx, &playlist.key)? {
+                        Some(id) => stored::get(tx, id),
+                        None => Ok(None),
+                    }
                 })?;
-                id.ok_or(GONE)
+                made.ok_or(GONE)
             })
             .await
         })
@@ -140,19 +157,53 @@ impl Rove {
         id: i64,
         name: String,
     ) -> impl Future<Output = Result<(), RoveError>> + Send + 'static {
-        let rove = Arc::clone(self);
-        self.run_operation(self.new_operation(), move |_| async move {
-            let name = name_of(&name)?;
-            let (key, provider) = rove.playlist_at(id).await?;
-            let failed = |error: ProviderError| error.for_source(key.source.clone());
+        let name = name_of(&name);
+        self.edit_header(id, move || {
             let edit = PlaylistEdit {
-                name: Some(name.clone()),
+                name: Some(name?),
                 ..PlaylistEdit::default()
             };
+            Ok(edit)
+        })
+    }
+
+    /// Shows a playlist to the other accounts of its server, or hides it from them.
+    pub fn set_playlist_public(
+        self: &Arc<Self>,
+        id: i64,
+        public: bool,
+    ) -> impl Future<Output = Result<(), RoveError>> + Send + 'static {
+        self.edit_header(id, move || {
+            Ok(PlaylistEdit {
+                public: Some(public),
+                ..PlaylistEdit::default()
+            })
+        })
+    }
+
+    /// Changes the name or who sees it, and nothing else.
+    fn edit_header(
+        self: &Arc<Self>,
+        id: i64,
+        edit: impl FnOnce() -> Result<PlaylistEdit, RoveError> + Send + 'static,
+    ) -> impl Future<Output = Result<(), RoveError>> + Send + 'static {
+        let rove = Arc::clone(self);
+        self.run_operation(self.new_operation(), move |_| async move {
+            let edit = edit()?;
+            let (key, provider) = rove.playlist_at(id).await?;
+            let failed = |error: ProviderError| error.for_source(key.source.clone());
             let feature = feature(&provider).map_err(failed)?;
-            feature.edit(&key, edit).await.map_err(failed)?;
+            feature.edit(&key, edit.clone()).await.map_err(failed)?;
             rove.in_background(move |rove| {
-                rove.write_library(move |tx| stored::rename(tx, id, &name))
+                rove.write_library(move |tx| {
+                    if let Some(name) = &edit.name {
+                        stored::rename(tx, id, name)?;
+                    }
+                    if let Some(public) = edit.public {
+                        stored::set_public(tx, id, public)?;
+                    }
+                    Ok(())
+                })
             })
             .await
         })

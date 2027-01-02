@@ -63,6 +63,7 @@ impl Suite<'_> {
         let edit = PlaylistEdit {
             name: Some(format!("{NAME} 2")),
             comment: None,
+            public: None,
             remove: vec![0, 1],
             append: vec![c.clone()],
         };
@@ -78,6 +79,24 @@ impl Suite<'_> {
             PART,
             "a new playlist is not listed under its name",
         );
+
+        // Private again at the end. A server may not say what it is.
+        for public in [true, false] {
+            let edit = PlaylistEdit {
+                public: Some(public),
+                ..PlaylistEdit::default()
+            };
+            let answer = playlists.edit(key, edit).await;
+            self.succeeded(PART, "edit", answer);
+            let list = playlists.list().await;
+            let list = self.succeeded(PART, "list", list).unwrap_or_default();
+            let listed = list.iter().find(|playlist| playlist.key == *key);
+            self.require(
+                listed.is_some_and(|playlist| playlist.public.is_none_or(|now| now == public)),
+                PART,
+                "a playlist is not as private or public as it was made",
+            );
+        }
 
         let order = [c.clone(), b.clone(), c.clone(), a.clone()];
         let answer = playlists.replace_tracks(key, &order).await;

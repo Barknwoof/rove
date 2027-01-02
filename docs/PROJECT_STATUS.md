@@ -51,12 +51,14 @@ Started on 2027-01-02. To try it: `cargo run --release -p rove-desktop`, then Se
 | Covers from a server, in the lists and the player bar. Up to 256 MB stay in the cache folder, for 30 days at most | Done, tested. Covers inside local files are not shown yet |
 | Playlists from a server: shown and played in the desktop app, and read again only when they changed | Done, tested, also with a real Navidrome |
 | Changing playlists: adding songs (plus or P key), taking them out (cross or Delete key), making, renaming and deleting. The server is told first, so it has to be reachable | Done, tested, also with a real Navidrome. The order of songs cannot be changed yet |
+| Private or public: chosen when making a playlist, and changed later in the open playlist. Private unless chosen otherwise | Done, tested, also with a real Navidrome |
 | Play counts on a server: half a song or four minutes count, a play waits while the server is away, and it can be turned off | Done, tested, also with a real Navidrome |
 | Showing "now playing" on a server | The server part is done. The app does not use it yet |
 | Opening an album or an artist in the desktop app | Done, tested, also with a real Navidrome |
 | Lyrics from a server: they follow the song, and a click on a line goes there | Done, tested, also with a real Navidrome. They are not kept for offline, and only servers with the `songLyrics` extension are asked. Lyrics in local files and from LRCLIB are not shown yet |
 | Server queue | Not started |
-| Downloads, offline, stream cache | Started. The core keeps songs, albums and playlists of a server as files (the originals, one at a time), goes on after a break, and plays them without the server. No buttons for it yet. Stream cache and playlist edits made offline: not started |
+| Downloads: an album or a playlist of a server is kept as files (the originals) and plays without the server. A break is made up for later | Done, tested, also with a real Navidrome. Single songs have no button yet, and songs added to a playlist later are not fetched by themselves |
+| Stream cache, playlist edits made offline | Not started |
 
 Known gaps of `rove-subsonic`:
 - The API has no list of changes, so every read of the library is a full one. 3,000 tracks took 0.3 s on one machine.

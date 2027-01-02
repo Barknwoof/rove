@@ -1,0 +1,36 @@
+import { Tokens } from "../tokens.slint";
+import { Catalogue, Downloads } from "../catalogue.slint";
+import { ActionButton } from "action-button.slint";
+import { CaptionText } from "text.slint";
+
+// Keeping the open album or playlist as files. Only for what comes from a server.
+export component DownloadTools inherits VerticalLayout {
+    private property <Downloads> downloads: Catalogue.downloads;
+
+    alignment: start;
+    spacing: Tokens.spacing-sm;
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: Tokens.spacing-sm;
+
+        if root.downloads.done + root.downloads.waiting < root.downloads.songs: ActionButton {
+            label: root.downloads.failed > 0 ? @tr("Try the download again")
+                : root.downloads.done + root.downloads.waiting > 0 ? @tr("Download the rest")
+                : @tr("Download");
+            activated => { Catalogue.download(); }
+        }
+        if root.downloads.done + root.downloads.waiting + root.downloads.failed > 0: ActionButton {
+            label: root.downloads.waiting > 0 ? @tr("Stop and remove") : @tr("Remove download");
+            activated => { Catalogue.remove-download(); }
+        }
+    }
+    if root.downloads.done + root.downloads.waiting + root.downloads.failed > 0: CaptionText {
+        wrap: word-wrap;
+        color: root.downloads.failed > 0 && root.downloads.waiting == 0 ? Tokens.text-error : Tokens.text-secondary;
+        text: root.downloads.waiting > 0 ? @tr("Downloading: {0} of {1}", root.downloads.done, root.downloads.songs)
+            : root.downloads.failed > 0 ? @tr("{n} song could not be downloaded" | "{n} songs could not be downloaded" % root.downloads.failed)
+            : root.downloads.done < root.downloads.songs ? @tr("Downloaded: {0} of {1}", root.downloads.done, root.downloads.songs)
+            : @tr("Downloaded. Plays without the server.");
+    }
+}

@@ -56,6 +56,8 @@ pub trait Ratings: Send + Sync {
 pub struct PlaylistEdit {
     pub name: Option<String>,
     pub comment: Option<String>,
+    /// Whether the other accounts of the server see it.
+    pub public: Option<bool>,
     /// Zero-based positions before the edit, so that one of several equal tracks can be removed.
     pub remove: Vec<u32>,
     /// Added at the end, after the removals.

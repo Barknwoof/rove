@@ -248,6 +248,8 @@ pub(crate) struct Playlist {
     /// OpenSubsonic, and only from newer servers.
     #[serde(deserialize_with = "maybe_flag")]
     pub readonly: Option<bool>,
+    #[serde(deserialize_with = "maybe_flag")]
+    pub public: Option<bool>,
     #[serde(deserialize_with = "number")]
     pub song_count: Option<i64>,
     #[serde(deserialize_with = "text")]

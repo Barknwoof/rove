@@ -13,10 +13,10 @@ use std::thread;
 use std::time::Duration;
 
 use rove_app::{
-    DeviceInfo, Event, EventListener, FolderScan, FolderWatch, NewServer, NowPlaying, OpId,
-    OutputBackend, PageAnswer, Platform, PlayFrom, PlayProblem, Playback, PlaylistRow, RateChange,
-    Repeat, Rove, SearchLimits, SearchResults, SecretState, ServerInfo, Signal, Synced,
-    SystemClock, ViewId, ViewInfo, ViewKind, Wanted,
+    DeviceInfo, DownloadProgress, Event, EventListener, FolderScan, FolderWatch, Kept, NewServer,
+    NowPlaying, OpId, OutputBackend, PageAnswer, Platform, PlayFrom, PlayProblem, Playback,
+    PlaylistRow, RateChange, Repeat, Rove, SearchLimits, SearchResults, SecretState, ServerInfo,
+    Signal, Synced, SystemClock, ViewId, ViewInfo, ViewKind, Wanted,
 };
 use rove_output::DesktopOutput;
 use rove_platform::Paths;
@@ -375,10 +375,11 @@ impl Core {
     pub fn create_playlist(
         &self,
         name: String,
+        public: bool,
         track: ItemKey,
-    ) -> impl Future<Output = Result<i64, RoveError>> + 'static {
+    ) -> impl Future<Output = Result<PlaylistRow, RoveError>> + 'static {
         let source = track.source.clone();
-        self.rove.create_playlist(source, name, vec![track])
+        self.rove.create_playlist(source, name, public, vec![track])
     }
 
     pub fn add_to_playlist(
@@ -406,11 +407,39 @@ impl Core {
         self.rove.rename_playlist(id, name)
     }
 
+    pub fn set_playlist_public(
+        &self,
+        id: i64,
+        public: bool,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove.set_playlist_public(id, public)
+    }
+
     pub fn delete_playlist(
         &self,
         id: i64,
     ) -> impl Future<Output = Result<(), RoveError>> + 'static {
         self.rove.delete_playlist(id)
+    }
+
+    /// How much of it is kept as files.
+    pub fn download_progress(
+        &self,
+        kept: Kept,
+    ) -> impl Future<Output = Result<DownloadProgress, RoveError>> + 'static {
+        self.rove
+            .run_blocking(move |rove| rove.download_progress(kept))
+    }
+
+    pub fn download(&self, kept: Kept) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove.download(kept)
+    }
+
+    pub fn remove_download(
+        &self,
+        kept: Kept,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove.remove_download(kept)
     }
 
     pub fn lyrics(

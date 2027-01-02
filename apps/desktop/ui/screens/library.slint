@@ -5,6 +5,7 @@ import { Player } from "../player.slint";
 import { ActionButton } from "../components/action-button.slint";
 import { Section, SectionInfo, Sections } from "../sections.slint";
 import { EmptyState } from "../components/empty-state.slint";
+import { DownloadTools } from "../components/download-tools.slint";
 import { Page } from "../components/page.slint";
 import { PlaylistTools } from "../components/playlist-tools.slint";
 import { RowList } from "../components/row-list.slint";
@@ -84,6 +85,7 @@ component ListScreen {
                     : Catalogue.inside-detail != "" ? Catalogue.inside-detail + " · " + root.counted()
                     : root.counted();
             }
+            if Catalogue.downloads.songs > 0: DownloadTools { }
             if Catalogue.can-change: PlaylistTools { }
         }
         Rectangle {

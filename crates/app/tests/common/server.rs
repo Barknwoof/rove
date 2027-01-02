@@ -45,11 +45,12 @@ struct Playlist {
     songs: Vec<usize>,
     /// What the list of all playlists says about the last change.
     changed: usize,
+    public: bool,
 }
 
 impl Playlist {
     fn header(&self, at: usize) -> Value {
-        json!({"id": format!("pl{at}"), "name": self.name, "owner": USER, "songCount": self.songs.len(),
+        json!({"id": format!("pl{at}"), "name": self.name, "owner": USER, "songCount": self.songs.len(), "public": self.public,
             "changed": format!("2027-01-02T09:00:{:02}Z", self.changed), "coverArt": "al-1"})
     }
 }
@@ -135,6 +136,7 @@ impl Server {
             name: name.to_owned(),
             songs: songs.to_vec(),
             changed: 0,
+            public: false,
         });
     }
 
@@ -143,6 +145,10 @@ impl Server {
         let playlist = &mut self.state.playlists.lock().unwrap()[at];
         playlist.songs = songs.to_vec();
         playlist.changed += usize::from(told);
+    }
+
+    pub fn is_public(&self, at: usize) -> bool {
+        self.state.playlists.lock().unwrap()[at].public
     }
 
     pub fn drop_last_playlist(&self) {
@@ -354,6 +360,7 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
                         name,
                         songs: all("songId"),
                         changed: 0,
+                        public: false,
                     };
                     let header = playlist.header(playlists.len());
                     playlists.push(playlist);
@@ -372,6 +379,9 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
                     playlist.songs.extend(all("songIdToAdd"));
                     if !name.is_empty() {
                         playlist.name = name;
+                    }
+                    if let Ok(public) = value("public").parse() {
+                        playlist.public = public;
                     }
                     playlist.changed += 1;
                     json!({})

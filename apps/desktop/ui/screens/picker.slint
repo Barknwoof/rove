@@ -1,6 +1,7 @@
 import { Tokens } from "../tokens.slint";
 import { Picker, PickerState } from "../picker.slint";
 import { ActionButton } from "../components/action-button.slint";
+import { ChoiceGroup } from "../components/choice-group.slint";
 import { RowList } from "../components/row-list.slint";
 import { ScrollThumb } from "../components/scroll-thumb.slint";
 import { TextField } from "../components/text-field.slint";
@@ -45,11 +46,23 @@ export component PickerScreen inherits FocusScope {
                 text <=> Picker.text;
                 edited => { Picker.look(); }
             }
-            if root.ready && Picker.text != "": HorizontalLayout {
-                alignment: start;
-                ActionButton {
-                    label: @tr("Make a new playlist");
-                    activated => { Picker.make(); }
+            if root.ready && Picker.text != "": VerticalLayout {
+                spacing: Tokens.spacing-sm;
+                ChoiceGroup {
+                    label: @tr("Who sees the new playlist");
+                    choices: [
+                        { label: @tr("Private, only you") },
+                        { label: @tr("Public, everyone on the server") },
+                    ];
+                    current: Picker.public ? 1 : 0;
+                    chosen(index) => { Picker.public = index == 1; }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    ActionButton {
+                        label: @tr("Make a new playlist");
+                        activated => { Picker.make(); }
+                    }
                 }
             }
             CaptionText {
