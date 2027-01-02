@@ -6,6 +6,8 @@ import { DetailText, LabelText } from "text.slint";
 export struct RowData {
     // False while the row is being read.
     loaded: bool,
+    // Names a track. Empty for albums and artists.
+    key: string,
     title: string,
     artist: string,
     album: string,
@@ -16,6 +18,7 @@ export struct RowData {
 component ListRow {
     in property <RowData> data;
     in property <bool> current;
+    in property <bool> playing;
     in property <bool> focus-ring;
     in property <bool> has-second-line;
     in property <bool> has-album;
@@ -34,6 +37,15 @@ component ListRow {
             border-width: root.focus-ring ? Tokens.size-focus-ring : 0px;
             border-color: Tokens.accent;
 
+            // Not by colour alone.
+            if root.playing: Rectangle {
+                x: 0px;
+                width: Tokens.spacing-xs;
+                height: parent.height - 2 * Tokens.spacing-sm;
+                border-radius: self.width / 2;
+                background: Tokens.accent;
+            }
+
             touch := TouchArea {
                 clicked => { root.chosen(); }
             }
@@ -51,8 +63,10 @@ component ListRow {
                     LabelText {
                         // A mark instead of nothing, so that a fast scroll does not look like an empty list.
                         text: root.data.loaded ? root.data.title : "…";
-                        color: root.data.loaded ? Tokens.text-primary : Tokens.text-secondary;
-                        strong: root.current;
+                        color: !root.data.loaded ? Tokens.text-secondary
+                            : root.playing ? Tokens.accent
+                            : Tokens.text-primary;
+                        strong: root.current || root.playing;
                     }
                     if root.has-second-line: DetailText {
                         text: root.data.artist;
@@ -79,6 +93,8 @@ component ListRow {
 component RowListBase inherits ListView {
     in property <string> label;
     in property <[RowData]> rows;
+    // The `key` of the track that is playing, or empty.
+    in property <string> playing-key;
     // Artists have one line, songs and albums have two.
     in property <bool> has-second-line;
     in property <bool> has-album;
@@ -119,6 +135,7 @@ component RowListBase inherits ListView {
         width: root.visible-width;
         data: data;
         current: index == root.current;
+        playing: data.key != "" && data.key == root.playing-key;
         focus-ring: root.focus-ring && index == root.current;
         has-second-line: root.has-second-line;
         has-album: root.has-album;
@@ -129,6 +146,7 @@ component RowListBase inherits ListView {
             : data.trailing != "" ? @tr("{0}, {1}, {2}", data.title, data.artist, data.trailing)
             : data.artist != "" ? @tr("{0}, {1}", data.title, data.artist)
             : data.title;
+        accessible-description: self.playing ? @tr("Playing") : "";
         accessible-item-selectable: true;
         accessible-item-selected: index == root.current;
         accessible-item-index: index;

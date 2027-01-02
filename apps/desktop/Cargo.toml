@@ -17,13 +17,15 @@ rove-output.workspace = true
 rove-platform.workspace = true
 rove-types.workspace = true
 # Slint without its Qt backend, which would link Qt when the build machine has it, and without the system tray.
-slint = { version = "1.19.1", default-features = false, features = [
+# Only patch releases, because `unstable-winit-030` can change in any other.
+slint = { version = "~1.19.1", default-features = false, features = [
     "accessibility",
     "backend-winit",
     "compat-1-2",
     "renderer-femtovg",
     "renderer-software",
     "std",
+    "unstable-winit-030",
 ] }
 tracing.workspace = true
 # The log file. Without `tracing-log`, so records of the `log` crate never reach it.
