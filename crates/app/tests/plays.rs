@@ -17,24 +17,30 @@ use rove_types::SourceId;
 use server::Server;
 use speaker::Speaker;
 
+/// Samples a second in the server's silent songs, which have one channel.
+const SILENCE_RATE_HZ: usize = 8000;
+
 fn setup(server: &Server, rove: &Arc<Rove>) -> SourceId {
     let id = wait(rove.add_server(rove.new_operation(), server.login("pw"))).unwrap();
     wait(rove.sync_source(rove.new_operation(), id.clone(), Wanted::News)).unwrap();
     id
 }
 
-/// Plays a song until this much of it was heard.
+/// Plays a song until exactly this much of it was heard.
 fn play(rove: &Arc<Rove>, row: u32, until_ms: u64) {
     let speaker = Speaker::default();
     let playback = Playback::new(Arc::clone(rove), Box::new(speaker.clone())).unwrap();
     let order = TrackOrder::Title;
     playback.play(PlayFrom::Songs { order, row }).unwrap();
     let start = Instant::now();
+    // Counted here, because the position is told late and this speaker is much faster than a real one.
+    let mut left = usize::try_from(until_ms).unwrap() * SILENCE_RATE_HZ / 1000;
     let mut buffer = vec![0; 2048];
     while (playback.now_playing()).is_none_or(|now| now.position_ms < until_ms) {
         assert!(start.elapsed() < PATIENCE, "{:?}", playback.now_playing());
         if let Some(render) = speaker.0.lock().unwrap().as_mut() {
-            render.render(PcmMut::I32(&mut buffer));
+            let wanted = left.min(buffer.len());
+            left -= render.render(PcmMut::I32(&mut buffer[..wanted]));
         }
         std::thread::sleep(Duration::from_micros(200));
     }
