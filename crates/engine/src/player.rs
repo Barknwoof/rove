@@ -3,13 +3,15 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use rove_audio::{
     DecodeError, Decoder, EntryId, Granted, MediaSource, OutputBackend, OutputError, OutputStream,
-    PcmFormat, Queue, RateChange, Repeat, Resampler, Sequence, Step, StreamInfo,
+    PcmFormat, Queue, RateChange, Resampler, Sequence, Step, StreamInfo,
 };
 
+use crate::command::{Command, Event};
+use crate::listen::{Ended, Listen, Listening};
 use crate::ring::Feed;
 
 /// Turns a queue item into the bytes to decode, for example by opening a file.
@@ -32,61 +34,6 @@ const BLOCKS_PER_TICK: u32 = 128;
 /// The longest wait for a device to play what it holds, whatever it says of itself.
 const LONGEST_LATENCY: Duration = Duration::from_secs(1);
 
-#[derive(Clone, Debug)]
-pub enum Command<T> {
-    /// Replaces the queue and plays from `start`.
-    Play {
-        items: Vec<T>,
-        start: usize,
-    },
-    Pause,
-    Resume,
-    Next,
-    /// Restarts the track after its first three seconds, otherwise goes to the one before.
-    Previous,
-    SeekMs(u64),
-    /// Replaces the queue without playing: paused at `position_ms` in the entry at `start`. The device is not
-    /// opened until Resume.
-    Load {
-        items: Vec<T>,
-        start: usize,
-        position_ms: u64,
-    },
-    AddNext(Vec<T>),
-    AddLast(Vec<T>),
-    SetRepeat(Repeat),
-    SetShuffle(Option<u64>),
-    /// Linear amplitude from 0 to 1. At 1 the samples are not touched.
-    SetVolume(f32),
-    Stop,
-    /// Plays on this device from now on; `None` is the system's default.
-    SetDevice(Option<String>),
-    SetRateChange(RateChange),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Event {
-    /// The device has reached this entry.
-    Started(EntryId),
-    /// This entry is the current one, and nothing of it has been heard yet because playback is paused.
-    Loaded(EntryId),
-    Paused,
-    Resumed,
-    Stopped,
-    /// The queue has played to its end.
-    Ended,
-    /// This entry cannot be played and is passed over.
-    Failed(EntryId, DecodeError),
-    /// The device does not run at the file's rate, so what follows is converted.
-    Resampling {
-        from_hz: u32,
-        to_hz: u32,
-    },
-    /// The device has gone, so playback is paused. Resume opens the default device again.
-    DeviceLost,
-    OutputFailed(OutputError),
-}
-
 /// Where in the ring a track begins.
 struct Mark {
     at: u64,
@@ -100,6 +47,8 @@ struct Output {
     stream: Box<dyn OutputStream>,
     feed: Feed,
     format: PcmFormat,
+    /// How many of the samples it took are already in the listen they belong to.
+    counted: u64,
 }
 
 impl Output {
@@ -139,9 +88,10 @@ pub struct Player<T> {
     paused: bool,
     failures: usize,
     events: Vec<Event>,
+    listening: Listening<T>,
 }
 
-impl<T: Send> Player<T> {
+impl<T: Clone + Send> Player<T> {
     pub fn new(backend: Box<dyn OutputBackend>, opener: Box<dyn Open<T>>) -> Self {
         Self {
             queue: Queue::default(),
@@ -163,7 +113,15 @@ impl<T: Send> Player<T> {
             paused: false,
             failures: 0,
             events: Vec::new(),
+            listening: Listening::new(Box::new(SystemTime::now)),
         }
+    }
+
+    /// Takes the start of each listen from this clock instead of the system's.
+    #[must_use]
+    pub fn with_clock(mut self, now: Box<dyn Fn() -> SystemTime + Send>) -> Self {
+        self.listening = Listening::new(now);
+        self
     }
 
     pub fn queue(&self) -> &Queue<T> {
@@ -172,6 +130,18 @@ impl<T: Send> Player<T> {
 
     pub fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
+    }
+
+    /// The listens that have ended since the last call, oldest first.
+    pub fn take_listens(&mut self) -> Vec<Listen<T>> {
+        self.listening.take()
+    }
+
+    /// Lets go of the device and ends the current listen, because the player will not be used again.
+    pub fn finish(&mut self) {
+        self.announce();
+        self.stop();
+        self.listening.end(Ended::Stopped);
     }
 
     /// Times the device ran out of audio.
@@ -240,8 +210,11 @@ impl<T: Send> Player<T> {
     }
 
     pub fn handle(&mut self, command: Command<T>) {
+        // What was heard so far belongs to the track it came from, whatever the command does.
+        self.announce();
         match command {
             Command::Play { items, start } => {
+                self.listening.end(Ended::MovedOn);
                 self.queue.replace(items, start);
                 self.paused = false;
                 self.failures = 0;
@@ -251,6 +224,7 @@ impl<T: Send> Player<T> {
             Command::Resume => self.resume(),
             Command::Next => {
                 if self.queue.skip_forward().is_some() {
+                    self.listening.end(Ended::MovedOn);
                     self.play_current(0);
                 }
             }
@@ -267,6 +241,7 @@ impl<T: Send> Player<T> {
                 position_ms,
             } => {
                 self.stop();
+                self.listening.end(Ended::Stopped);
                 self.queue.replace(items, start);
                 self.failures = 0;
                 self.paused = true;
@@ -308,6 +283,7 @@ impl<T: Send> Player<T> {
             Command::SetRateChange(rate_change) => self.set_rate_change(rate_change),
             Command::Stop => {
                 self.stop();
+                self.listening.end(Ended::Stopped);
                 self.events.push(Event::Stopped);
             }
         }
@@ -377,6 +353,7 @@ impl<T: Send> Player<T> {
 
     /// Keeps the position in milliseconds in the only mark, so that a resume can go back to it.
     fn lose_device(&mut self) {
+        self.announce();
         let position = self.position_ms().unwrap_or(0);
         let entry = self.queue.current().map(|entry| entry.id);
         self.stop();
@@ -410,8 +387,12 @@ impl<T: Send> Player<T> {
     fn play_current(&mut self, position_ms: u64) {
         let Some(id) = self.queue.current().map(|entry| entry.id) else {
             self.stop();
+            self.listening.end(Ended::Stopped);
             return;
         };
+        if self.listening.entry() != Some(id) {
+            self.listening.end(Ended::Stopped);
+        }
         self.block.clear();
         self.sent = 0;
         self.marks.clear();
@@ -454,6 +435,10 @@ impl<T: Send> Player<T> {
 
     /// Reports an entry that cannot be played and goes on, unless every entry has failed.
     fn pass_over(&mut self, id: EntryId, error: DecodeError) {
+        // Decoding runs ahead, so the one being heard can be the track before, of which only the last moment is lost.
+        let before = self.listening.entry().is_some_and(|heard| heard != id);
+        self.listening
+            .end(if before { Ended::AtEnd } else { Ended::Stopped });
         self.events.push(Event::Failed(id, error));
         self.failures += 1;
         self.queue.jump(id);
@@ -510,6 +495,7 @@ impl<T: Send> Player<T> {
             stream,
             feed,
             format,
+            counted: 0,
         })
     }
 
@@ -531,6 +517,7 @@ impl<T: Send> Player<T> {
 
     fn output_failed(&mut self, error: OutputError) -> bool {
         self.stop();
+        self.listening.end(Ended::Stopped);
         self.events.push(Event::OutputFailed(error));
         false
     }
@@ -597,12 +584,15 @@ impl<T: Send> Player<T> {
         }
     }
 
-    /// Reports each track that the device has reached, in order, also when it passed several since the last look.
+    /// Reports each track that the device has reached, in order, also when it passed several since the last look, and
+    /// counts what was heard of each.
     fn announce(&mut self) {
-        let Some(output) = &self.output else {
+        let Some(output) = &mut self.output else {
             return;
         };
         let consumed = output.feed.consumed();
+        let counted = std::mem::replace(&mut output.counted, consumed);
+        let format = output.format;
         // A mark is reached once the device has taken a sample past it.
         while let Some(mark) = self.marks.front_mut()
             && consumed > mark.at
@@ -613,9 +603,23 @@ impl<T: Send> Player<T> {
                 self.queue.jump(mark.entry);
                 self.events.push(Event::Started(mark.entry));
             }
-            if self.marks.get(1).is_none_or(|next| next.at >= consumed) {
+            let (at, entry) = (mark.at, mark.entry);
+            let queue = &self.queue;
+            self.listening
+                .reached(entry, || queue.get(entry).map(|entry| entry.item.clone()));
+            let next = self.marks.get(1).map(|next| next.at);
+            // Samples before the mark were thrown away by a seek or a skip.
+            let samples = next
+                .map_or(consumed, |next| next.min(consumed))
+                .saturating_sub(at.max(counted));
+            self.listening.heard(
+                samples / u64::from(format.channels.max(1)),
+                format.sample_rate_hz,
+            );
+            if next.is_none_or(|next| next >= consumed) {
                 break;
             }
+            self.listening.end(Ended::AtEnd);
             self.marks.pop_front();
         }
     }
@@ -729,6 +733,7 @@ impl<T: Send> Player<T> {
         }
         // The device may have finished the last track since the look at the start of this step.
         self.announce();
+        self.listening.end(Ended::AtEnd);
         if let Some(info) = self.switching.take() {
             self.marks.clear();
             if let Some(id) = self.prepared.take()

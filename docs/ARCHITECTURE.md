@@ -382,7 +382,7 @@ CREATE VIRTUAL TABLE search USING fts5(title, artist, album, content='', content
 Stats tables are caches: they are updated in the same transaction as the play and can be rebuilt from `play`. The queue and stored plays keep their own titles, so a removed server still shows readable history. The writer updates `search` with each catalogue batch. A second, typo-tolerant pass is a Phase 5 option.
 
 ## 9. Local intelligence
-**Play facts.** `heard_ms` counts audio that reached the device, not wall time or seeks. *Completed* means at least 90% heard, or the end was reached with at least 80% heard. *Skipped* means the listener moved on under 30 s and under 30%. Otherwise the play is partial. Scrobble eligibility is separate: over 30 s long, and half or four minutes heard. All thresholds are named constants with tests.
+**Play facts.** `heard_ms` counts audio that reached the device, not wall time or seeks. *Completed* means at least 90% heard, or the end was reached with at least 80% heard. *Skipped* means the listener moved on under 30 s and under 30%. Otherwise the play is partial. Scrobble eligibility is separate: over 30 s long, and half or four minutes heard. Going back, stopping and faults are never skips. Pauses, seeks and a changed device stay within one play; each round of a repeated track is its own. All thresholds are named constants with tests.
 ```rust
 pub enum Target { Track, Album, Artist }
 pub struct RuleSet { pub version: u16, pub target: Target, pub root: Node, pub order: Order, pub limit: Option<Limit> }

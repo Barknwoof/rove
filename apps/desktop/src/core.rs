@@ -346,7 +346,8 @@ impl Core {
         if let Err(error) = self.playback.save_place() {
             tracing::error!(%error, "the place in the queue is lost");
         }
-        self.playback.stop();
+        // Before the library, because the track that was playing goes into the history now.
+        self.playback.close();
         self.watch.stop();
         if let Err(error) = self.saving.store(&self.rove) {
             tracing::error!(%error, "the last change of the appearance is lost");

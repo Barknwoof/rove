@@ -7,6 +7,8 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::UNIX_EPOCH;
 
 use rove_audio::{
     Change, Evidence, MediaSource, OutputBackend, OutputError, RateChange, SampleKind, SignalPath,
@@ -14,7 +16,8 @@ use rove_audio::{
 use rove_db::repo::browse::{self, AlbumOrder, Page, TrackOrder, TrackRow};
 use rove_db::repo::queue::{self, Place, QueueEntry};
 use rove_db::repo::settings;
-use rove_engine::{Command, Engine, Event};
+use rove_engine::{Command, Ended, Engine, Event, Listen};
+use rove_intel::recorder;
 use rove_types::{ItemKey, ItemKind, RoveError, SourceId};
 
 use crate::folders::{LOCAL, root_of};
@@ -29,8 +32,14 @@ struct PlayItem {
     source: SourceId,
     remote_id: String,
     path: PathBuf,
+    /// Fixed here, so that a play counts for what was heard even if the file is replaced meanwhile.
+    identity: i64,
+    album_identity: Option<i64>,
     title: String,
     artist: String,
+    album: Option<String>,
+    /// What it was queued from, for the history.
+    context: Option<Arc<str>>,
     duration_ms: u64,
     codec: String,
     sample_rate_hz: Option<u32>,
@@ -62,6 +71,16 @@ pub enum PlayFrom {
     Songs { order: TrackOrder, row: u32 },
     /// The album at this row of the list of albums in this order, from its first track.
     Albums { order: AlbumOrder, row: u32 },
+}
+
+impl PlayFrom {
+    /// How the history names it. Stored, so it never changes.
+    const fn context(self) -> &'static str {
+        match self {
+            Self::Songs { .. } => "songs",
+            Self::Albums { .. } => "album",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +116,8 @@ pub struct Playback {
     /// Linear amplitude, as last asked for. Stored with the place, not at each step of a slider.
     volume: Mutex<f32>,
     rate_change: Arc<Mutex<RateChange>>,
+    /// Stores what was heard. `None` after closing.
+    history: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Playback {
@@ -112,14 +133,28 @@ impl Playback {
                 }
             }
         };
-        let (engine, events) = Engine::start(output, Box::new(opener))
+        let clock = Arc::clone(&rove.clock);
+        let (engine, heard) =
+            Engine::start(output, Box::new(opener), Box::new(move || clock.now()))
+                .map_err(|_| internal("playback could not be started"))?;
+        let recording = Arc::clone(&rove);
+        // Its own thread, because a write can wait for a folder being read. Ends when the engine does.
+        let history = std::thread::Builder::new()
+            .name("rove-history".to_owned())
+            .spawn(move || {
+                for listen in heard.listens {
+                    if let Err(error) = recording.record_play(listen) {
+                        tracing::error!(%error, "a play is missing from the history");
+                    }
+                }
+            })
             .map_err(|_| internal("playback could not be started"))?;
         let told = Arc::clone(&state);
         // Ends when the engine does, which drops the sender.
         std::thread::Builder::new()
             .name("rove-playback-events".to_owned())
             .spawn(move || {
-                for event in events {
+                for event in heard.events {
                     let mut state = lock(&told);
                     match event {
                         Event::Paused => state.paused = true,
@@ -148,6 +183,7 @@ impl Playback {
             state,
             saved: Mutex::default(),
             rate_change: Arc::default(),
+            history: Mutex::new(Some(history)),
         };
         if let Some(device) = playback.output_device()? {
             playback.send(Command::SetDevice(Some(device)));
@@ -338,6 +374,16 @@ impl Playback {
         self.send(Command::Stop);
     }
 
+    /// Ends playback for good and waits until the last play is in the history. Call it before closing the library.
+    /// Dropping does the same.
+    pub fn close(&self) {
+        self.engine.close();
+        let history = lock(&self.history).take();
+        if let Some(history) = history {
+            let _ = history.join();
+        }
+    }
+
     pub fn next(&self) {
         self.send(Command::Next);
     }
@@ -383,15 +429,25 @@ impl Playback {
     }
 }
 
+impl Drop for Playback {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 impl PlayItem {
-    fn new(index: usize, root: &Path, track: TrackRow) -> Self {
+    fn new(index: usize, root: &Path, track: TrackRow, context: Option<Arc<str>>) -> Self {
         Self {
             index,
             path: root.join(&*track.key.remote_id),
             source: track.key.source,
             remote_id: track.key.remote_id.to_string(),
+            identity: track.identity,
+            album_identity: track.album_identity,
             title: track.title,
             artist: track.artist_text,
+            album: track.album_title,
+            context,
             duration_ms: track.duration_ms,
             codec: track.codec.unwrap_or_default(),
             sample_rate_hz: track.sample_rate_hz,
@@ -405,11 +461,42 @@ impl PlayItem {
             remote_id: self.remote_id.clone(),
             title: self.title.clone(),
             artist: self.artist.clone(),
+            context: self.context.as_deref().map(str::to_owned),
         }
     }
 }
 
 impl Rove {
+    /// Puts a track that was heard into the history, unless the listener has turned that off.
+    fn record_play(&self, listen: Listen<PlayItem>) -> Result<(), RoveError> {
+        if !self.config().history.record_plays {
+            return Ok(());
+        }
+        let item = listen.item;
+        let started = listen.started.duration_since(UNIX_EPOCH);
+        let play = recorder::Listen {
+            track_identity: item.identity,
+            album_identity: item.album_identity,
+            title: item.title,
+            artist: item.artist,
+            album: item.album,
+            key: Some(ItemKey::new(item.source, ItemKind::Track, item.remote_id)),
+            started_ms: started.map_or(0, |time| {
+                i64::try_from(time.as_millis()).unwrap_or(i64::MAX)
+            }),
+            heard_ms: u64::try_from(listen.heard.as_millis()).unwrap_or(u64::MAX),
+            duration_ms: item.duration_ms,
+            ended: match listen.ended {
+                Ended::AtEnd => recorder::Ended::AtEnd,
+                Ended::MovedOn => recorder::Ended::MovedOn,
+                Ended::Stopped => recorder::Ended::Stopped,
+            },
+            context: item.context.as_deref().map(str::to_owned),
+        };
+        self.db.write(move |tx| recorder::record(tx, play))?;
+        Ok(())
+    }
+
     /// The folder of each local source.
     fn roots(&self) -> Result<HashMap<SourceId, PathBuf>, RoveError> {
         Ok(self
@@ -437,14 +524,14 @@ impl Rove {
                 let id = entry.remote_id.as_str();
                 let key = ItemKey::new((*source).clone(), ItemKind::Track, id);
                 if let Some(track) = browse::track_by_key(conn, &key)? {
-                    tracks.push((at, track));
+                    tracks.push((at, track, entry.context.as_deref().map(Arc::from)));
                 }
             }
             Ok(tracks)
         })?;
         let mut items = Vec::new();
         let (mut start, mut position_ms) = (0, 0);
-        for (at, track) in tracks {
+        for (at, track, context) in tracks {
             let Some(root) = roots.get(&track.key.source) else {
                 continue;
             };
@@ -455,7 +542,7 @@ impl Rove {
             if at == place.index {
                 position_ms = place.position_ms;
             }
-            items.push(PlayItem::new(items.len(), root, track));
+            items.push(PlayItem::new(items.len(), root, track, context));
         }
         if items.is_empty() {
             return Ok(None);
@@ -484,6 +571,7 @@ impl Rove {
             })
         })?;
         let mut items = Vec::new();
+        let context: Arc<str> = from.context().into();
         let mut start = 0;
         for (at, track) in rows.into_iter().enumerate() {
             let Some(root) = roots.get(&track.key.source) else {
@@ -492,7 +580,12 @@ impl Rove {
             if at < row {
                 start += 1;
             }
-            items.push(PlayItem::new(items.len(), root, track));
+            items.push(PlayItem::new(
+                items.len(),
+                root,
+                track,
+                Some(Arc::clone(&context)),
+            ));
         }
         let start = start.min(items.len().saturating_sub(1));
         Ok((items, start))

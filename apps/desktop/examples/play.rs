@@ -5,6 +5,7 @@
 
 use std::fs::File;
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use rove_audio::{MediaSource, RateChange};
 use rove_engine::{Command, Engine, Event};
@@ -24,7 +25,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let opener = |path: &PathBuf| -> std::io::Result<Box<dyn MediaSource>> {
         Ok(Box::new(File::open(path)?))
     };
-    let (engine, events) = Engine::start(Box::new(DesktopOutput::default()), Box::new(opener))?;
+    let (engine, told) = Engine::start(
+        Box::new(DesktopOutput::default()),
+        Box::new(opener),
+        Box::new(SystemTime::now),
+    )?;
     if match_track {
         engine.send(Command::SetRateChange(RateChange::MatchTrack));
     }
@@ -41,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default()
     };
-    for event in events {
+    for event in told.events {
         match event {
             Event::Started(entry) => println!("playing {}", name(entry)),
             Event::Failed(entry, error) => println!("cannot play {}: {error}", name(entry)),

@@ -52,6 +52,7 @@ Started on 2026-12-29. Screen reader checks do not hold it up (owner's decision)
 | Choosing the sound device; signal path under the playback bar | Done, tested against a virtual device. Shared mode only. Switching between real devices is **untested** |
 | *Keep stream* or *Match track* when the sample rate changes, in the settings | Done, tested against a virtual device. A rate the device says it does not take is still resampled, without a gap. The end of a track is now played out before the device is closed. The length of the gap on real devices is **untested** |
 | Watching music folders for changes (desktop) | Done, tested on Linux. The whole folder is read again after a change. macOS and Windows are left to CI |
+| Listening history: each track heard is stored as a play when it ends | Done, tested against a virtual device. Nothing shows the history yet (Phase 5). The gaps are below |
 | Trying it | `cargo run --release -p rove-desktop`, then Add a music folder. Or `cargo run --release -p rove-desktop --example play -- one.flac two.flac` for the engine alone |
 
 Not done: spike S4 (it needs a phone, see spikes/S4).
@@ -69,6 +70,17 @@ were already in the system's file cache. A real disk and real files will be slow
 | Bringing back a queue of 20,000 | 125 ms | part of the 1.5 s launch |
 
 Not measured with this library: scrolling frame times and memory.
+
+### Listening history
+`rove-engine` counts the sound the device took, `rove-intel` judges it by ARCHITECTURE.md section 9 and stores the play.
+The setting `history.record_plays` turns it off; no screen shows that setting yet. Known gaps:
+- A track is stored when it ends. If the program crashes, that one track is missing.
+- A track left half heard at closing and finished after the next start is two partial plays.
+- Going back to the start of a track continues the same play, so hearing it again that way counts once.
+- Choosing the song that is already playing from a list again counts as a skip if little of it was heard.
+- Pauses within one track add up: together half an hour of them starts a new session with the next track.
+- A file that is moved or renamed gets a new identity, so its earlier plays no longer count for it. Matching by title is
+  the job of `rove-library`, which does not exist yet.
 
 ### Untested
 The owner said on 2026-12-29 to skip their own testing. These are **untested, not passed**: playback heard on real

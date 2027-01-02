@@ -3,8 +3,11 @@
 use rove_types::ItemKey;
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{stats, to_i64};
+use super::{settings, stats, to_i64};
 use crate::{DbError, WriteTx};
+
+/// The key of the name of this device among the stored settings.
+const DEVICE_UID: &str = "history.device";
 
 /// How a play ended. ARCHITECTURE.md section 9 defines the limits; the recorder applies them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,11 +100,81 @@ pub fn record(tx: &WriteTx<'_>, play: &NewPlay) -> Result<bool, DbError> {
     Ok(true)
 }
 
-/// The latest play on this device by start time.
+/// What the catalogue and the identity add to a play of one track.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Credits {
+    /// The first main artist, if the track is still in the catalogue and names one.
+    pub artist_identity: Option<i64>,
+    pub recording_mbid: Option<String>,
+}
+
+/// `track_identity` is the one the track had when it was played. If `key` stands for another recording by now, its
+/// artist is not used.
+pub fn credits(
+    conn: &Connection,
+    track_identity: i64,
+    key: Option<&ItemKey>,
+) -> Result<Credits, DbError> {
+    let recording_mbid = conn
+        .prepare_cached("SELECT mbid FROM identity WHERE id = ?1")?
+        .query_row([track_identity], |row| row.get(0))
+        .optional()?
+        .flatten();
+    let artist_identity = match key {
+        Some(key) => conn
+            .prepare_cached(
+                "SELECT r.identity_id FROM track t JOIN source s ON s.id = t.source_id
+                   JOIN track_artist c ON c.track_id = t.id AND c.role = 'main'
+                   JOIN artist r ON r.id = c.artist_id
+                 WHERE s.uid = ?1 AND t.remote_id = ?2 AND t.identity_id = ?3
+                 ORDER BY c.position LIMIT 1",
+            )?
+            .query_row(
+                params![key.source.as_str(), &*key.remote_id, track_identity],
+                |row| row.get(0),
+            )
+            .optional()?,
+        None => None,
+    };
+    Ok(Credits {
+        artist_identity,
+        recording_mbid,
+    })
+}
+
+/// A new name for a play that no other device will make.
+pub fn new_uid(conn: &Connection) -> Result<String, DbError> {
+    Ok(conn.query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))?)
+}
+
+/// The name of this device in the history. It is made on first use and says nothing about the device.
+pub fn device_uid(tx: &WriteTx<'_>) -> Result<String, DbError> {
+    if let Some(uid) = settings::get(tx, DEVICE_UID)? {
+        return Ok(uid);
+    }
+    let uid = new_uid(tx)?;
+    settings::set(tx, DEVICE_UID, &uid)?;
+    Ok(uid)
+}
+
+/// How far the system's local time is from UTC at a moment, daylight saving included.
+///
+/// SQLite asks the C library, because the standard library has no answer and it is the same on every platform.
+pub fn utc_offset_min(conn: &Connection, at_ms: i64) -> Result<i32, DbError> {
+    let at_s = at_ms.div_euclid(1000);
+    let offset: Option<i32> = conn
+        .prepare_cached(
+            "SELECT (CAST(strftime('%s', ?1, 'unixepoch', 'localtime') AS INTEGER) - ?1) / 60",
+        )?
+        .query_row([at_s], |row| row.get(0))?;
+    Ok(offset.unwrap_or(0))
+}
+
+/// The play this device stored last. Not the one with the latest start, which a wrong clock can put in the future.
 pub fn last(conn: &Connection, device_uid: &str) -> Result<Option<LastPlay>, DbError> {
     let mut query = conn.prepare_cached(
         "SELECT session_id, started_ms, heard_ms FROM play WHERE device_uid = ?1
-         ORDER BY started_ms DESC, id DESC LIMIT 1",
+         ORDER BY id DESC LIMIT 1",
     )?;
     let last = query.query_row([device_uid], |row| {
         Ok(LastPlay {

@@ -237,6 +237,6 @@ fn the_last_play_is_known_per_device() {
         .unwrap();
     assert_eq!(
         (last.session_id, last.started_ms, last.heard_ms),
-        (3, 3 * DAY, 100_000)
+        (1, DAY, 100_000)
     );
 }
