@@ -197,10 +197,12 @@ pub(super) fn playlist_tracks(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// The albums that credit an artist as a main artist, oldest first.
+/// The albums of an artist, oldest first, then those of others that have a song with the artist.
 pub fn artist_albums(conn: &Connection, artist: i64) -> Result<Vec<AlbumRow>, DbError> {
-    let filter = "WHERE a.id IN (SELECT album_id FROM album_artist WHERE artist_id = ?1)
-        ORDER BY coalesce(a.original_year, a.year), a.sort_title, a.id";
+    let filter = "WHERE a.id IN (SELECT album_id FROM album_artist WHERE artist_id = ?1
+          UNION SELECT t.album_id FROM track_artist x JOIN track t ON t.id = x.track_id WHERE x.artist_id = ?1)
+        ORDER BY a.id NOT IN (SELECT album_id FROM album_artist WHERE artist_id = ?1),
+          coalesce(a.original_year, a.year), a.sort_title, a.id";
     many(conn, ALBUM, filter, artist, read_album)
 }
 

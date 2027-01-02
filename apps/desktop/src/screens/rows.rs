@@ -7,7 +7,7 @@ use rove_app::{
     AlbumRow, ArtistRow, PageAnswer, PlaylistRow, TrackRow, ViewId, ViewInfo, ViewRows,
 };
 use rove_types::{ArtworkRef, ItemKey, ItemKind, RoveError, SourceId};
-use slint::{Image, Model, ModelNotify, ModelTracker, SharedString};
+use slint::{Image, Model, ModelNotify, ModelTracker};
 
 use super::Spawn;
 use super::covers::Covers;
@@ -48,10 +48,10 @@ impl PagedRows {
         })
     }
 
-    /// The row's id in the library and its title. `None` while it is being read.
-    pub fn named(&self, row: u32) -> Option<(i64, SharedString)> {
+    /// The row's id in the library and what it shows. `None` while it is being read.
+    pub fn named(&self, row: u32) -> Option<(i64, RowData)> {
         let row = self.pages.borrow_mut().row(row)?;
-        Some((row.id, row.data.title))
+        Some((row.id, row.data))
     }
 
     /// The library changed. What is visible is read again; until then the old rows stay.

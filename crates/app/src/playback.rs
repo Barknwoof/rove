@@ -92,8 +92,8 @@ pub enum PlayFrom {
     Albums { order: AlbumOrder, row: u32 },
     /// What a search found: these tracks, by their [`TrackRow::id`], starting at this one of them.
     Found { tracks: Vec<i64>, row: u32 },
-    /// An album by its [`AlbumRow::id`](crate::AlbumRow::id), from its first track.
-    Album { id: i64 },
+    /// An album by its [`AlbumRow::id`](crate::AlbumRow::id), starting at this row.
+    Album { id: i64, row: u32 },
     /// A playlist by its [`PlaylistRow::id`](crate::PlaylistRow::id), starting at this row.
     Playlist { id: i64, row: u32 },
 }
@@ -733,7 +733,7 @@ impl Rove {
         let context: Arc<str> = from.context().into();
         let (rows, row) = self.db.read(|conn| {
             Ok(match from {
-                PlayFrom::Album { id } => (browse::album_tracks(conn, id)?, 0),
+                PlayFrom::Album { id, row } => (browse::album_tracks(conn, id)?, row as usize),
                 PlayFrom::Playlist { id, row } => (playlists::all_tracks(conn, id)?, row as usize),
                 PlayFrom::Found { tracks, row } => {
                     let (mut found, mut start) = (Vec::new(), 0);

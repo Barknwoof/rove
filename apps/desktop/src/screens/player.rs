@@ -4,9 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rove_app::{
-    AlbumOrder, Change, PlayFrom, PlayProblem, RateChange, Repeat, Signal, TrackOrder, Verdict,
-};
+use rove_app::{Change, PlayFrom, PlayProblem, RateChange, Repeat, Signal, TrackOrder, Verdict};
 use slint::{ComponentHandle as _, ModelRc, Timer, TimerMode, VecModel, Weak};
 
 use super::Spawn;
@@ -44,14 +42,6 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, covers: &Rc<Covers>, spawn:
             play(&shared, spawn, PlayFrom::Songs { order, row });
         }
     });
-    let shared = Rc::clone(core);
-    player.on_play_album(move |row| {
-        let order = AlbumOrder::Artist;
-        if let Ok(row) = u32::try_from(row) {
-            play(&shared, spawn, PlayFrom::Albums { order, row });
-        }
-    });
-
     let shared = Rc::clone(core);
     player.on_toggle(move || shared.toggle_pause());
     let shared = Rc::clone(core);

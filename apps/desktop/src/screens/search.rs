@@ -131,7 +131,7 @@ impl Search {
         let from = {
             let (albums, tracks) = &*self.found.borrow();
             match albums.get(row) {
-                Some(id) => PlayFrom::Album { id: *id },
+                Some(id) => PlayFrom::Album { id: *id, row: 0 },
                 None => PlayFrom::Found {
                     tracks: tracks.clone(),
                     row: u32::try_from(row - albums.len()).unwrap_or(0),

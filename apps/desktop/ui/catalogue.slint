@@ -1,6 +1,9 @@
 import { RowData } from "components/row-list.slint";
 import { Section } from "sections.slint";
 
+// What the rows of a list are.
+export enum Rows { songs, albums, artists, playlists }
+
 // What the library holds. The program fills it (src/screens/library.rs).
 export global Catalogue {
     // The program knows whether there is music.
@@ -11,17 +14,26 @@ export global Catalogue {
     // The rows of the section `listed`. Rows are read when they are first shown.
     in property <[RowData]> rows;
     in property <Section> listed: Section.home;
-    // The rows are the songs of the playlist with this title, and not the section itself.
-    in property <bool> inside;
+    in property <Rows> shown;
+    // How many things were opened in a row, such as an artist and then an album. 0 is the section itself.
+    in property <int> depth;
+    out property <bool> inside: root.depth > 0;
     in property <string> inside-title;
+    in property <string> inside-detail;
+    // The title of what the last one was opened from. Empty for the section.
+    in property <string> outside-title;
+    // Where a list begins after opening something or going back. -1 is the top.
+    in property <int> start-row: -1;
     // The last read of the list failed.
     in property <bool> failed;
 
     // The user went to a section, or back to its own list.
     callback show(section: Section);
-    // Shows what is in the playlist at this row.
+    // Shows what is in the album, artist or playlist at this row.
     callback open(row: int);
-    // Plays what is shown inside a playlist, from this row.
+    // Goes back from what was opened last.
+    callback back(section: Section);
+    // Plays what is shown inside an album or a playlist, from this row.
     callback play-inside(row: int);
     // The library changed behind the screen.
     callback changed();

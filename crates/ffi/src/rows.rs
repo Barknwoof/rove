@@ -27,6 +27,14 @@ pub enum ViewKind {
         order: AlbumOrder,
     },
     Artists,
+    /// An album in playing order.
+    AlbumTracks {
+        id: i64,
+    },
+    /// The albums of an artist, oldest first, then others with a song of the artist.
+    ArtistAlbums {
+        id: i64,
+    },
     Playlists,
     /// What is in a playlist, in its order.
     PlaylistTracks {
@@ -48,6 +56,8 @@ impl From<ViewKind> for rove_app::ViewKind {
                 AlbumOrder::RecentlyAdded => rove_app::AlbumOrder::RecentlyAdded,
             }),
             ViewKind::Artists => Self::Artists,
+            ViewKind::AlbumTracks { id } => Self::AlbumTracks(id),
+            ViewKind::ArtistAlbums { id } => Self::ArtistAlbums(id),
             ViewKind::Playlists => Self::Playlists,
             ViewKind::PlaylistTracks { id } => Self::PlaylistTracks(id),
         }

@@ -112,6 +112,45 @@ fn a_track_comes_back_as_it_was_stored() {
 }
 
 #[test]
+fn an_artist_has_their_own_albums_and_then_those_with_a_song_of_theirs() {
+    let store = Store::with(&["a"]);
+    let guest = artist("a", "9", "Guest");
+    let credit = ArtistCredit {
+        key: Some(guest.key.clone()),
+        name: guest.name.clone(),
+        role: CreditRole::Main,
+    };
+    let older = Album {
+        year: Some(1980),
+        ..album("a", "1", "Compilation")
+    };
+    let other = album("a", "2", "Unrelated");
+    let own = Album {
+        year: Some(1999),
+        credits: vec![credit.clone()],
+        ..album("a", "3", "Own")
+    };
+    let song = Track {
+        credits: vec![credit],
+        ..on_album(track("a", "x:/1", "Song", 200_000), &older, 1)
+    };
+    store.scan(&id("a"), move |batch| {
+        batch.artist(&guest, "guest")?;
+        batch.album(&older, "compilation")?;
+        batch.album(&other, "unrelated")?;
+        batch.album(&own, "own guest")?;
+        batch.track(&song, "song guest").map(drop)
+    });
+    let artists = store.db.read(|conn| browse::artists(conn, ALL)).unwrap();
+    let albums = store
+        .db
+        .read(|conn| browse::artist_albums(conn, artists.rows[0].id))
+        .unwrap();
+    let titles: Vec<_> = albums.iter().map(|album| album.title.as_str()).collect();
+    assert_eq!(titles, ["Own", "Compilation"]);
+}
+
+#[test]
 fn same_title_with_another_length_stays_apart() {
     let store = Store::with(&["a", "b", "c", "d"]);
     let studio = put(&store, track("a", "1", "Song", 200_000), "song band");
