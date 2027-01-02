@@ -71,10 +71,13 @@ export component PlayerBar inherits VerticalLayout {
     if Player.folder == FolderState.idle && Player.unreadable > 0: Notice {
         text: @tr("{n} file in your folder could not be read." | "{n} files in your folder could not be read." % Player.unreadable);
     }
+    if Player.active && Player.waiting && Player.trouble == PlayTrouble.none: Notice { text: @tr("Waiting for the server…"); }
     if Player.trouble != PlayTrouble.none: Notice {
         error: true;
         text: Player.trouble == PlayTrouble.device-lost ? @tr("The sound device went away. Press Play to continue.")
             : Player.trouble == PlayTrouble.output ? @tr("No sound device could be opened.")
+            : Player.trouble == PlayTrouble.server-away ? @tr("The server does not answer. Press Play to try again.")
+            : Player.trouble == PlayTrouble.server-refused ? @tr("The server refused to let Rove in. Check your login, then press Play.")
             : Player.trouble-track != "" ? @tr("{0} could not be played.", Player.trouble-track)
             : @tr("A track could not be played.");
     }

@@ -4769,7 +4769,9 @@ name = "rove-engine"
 version = "0.1.0"
 dependencies = [
  "rove-audio",
+ "rove-provider",
  "rtrb",
+ "tokio",
 ]
 
 [[package]]

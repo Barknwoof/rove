@@ -15,6 +15,7 @@ mod providers;
 mod servers;
 mod session;
 mod sources;
+mod streaming;
 mod views;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod watching;

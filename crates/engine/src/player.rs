@@ -1,9 +1,11 @@
 //! The playback state machine. It moves only when [`Player::handle`] or [`Player::tick`] is called.
 
+mod loading;
+
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use rove_audio::{
     DecodeError, Decoder, EntryId, Granted, MediaSource, OutputBackend, OutputError, OutputStream,
@@ -12,11 +14,19 @@ use rove_audio::{
 
 use crate::command::{Command, Event};
 use crate::listen::{Ended, Listen, Listening};
+use crate::remote::{Buffer, RemoteSource};
 use crate::ring::Feed;
+use loading::{Loading, Opened, place};
 
 /// Turns a queue item into the bytes to decode, for example by opening a file.
 pub trait Open<T>: Send {
+    /// Called on the playback thread, so it must not take long.
     fn open(&mut self, item: &T) -> std::io::Result<Box<dyn MediaSource>>;
+
+    /// For an item that comes from a server. It is then opened while the player goes on, and `open` is not asked.
+    fn remote(&mut self, _item: &T) -> Option<RemoteSource> {
+        None
+    }
 }
 
 impl<T, F> Open<T> for F
@@ -73,6 +83,16 @@ pub struct Player<T> {
     prepared: Option<EntryId>,
     /// What the queue had next when that was prepared. It differs from `prepared` if an entry could not be opened.
     wanted: Option<EntryId>,
+    /// What has arrived of the track being decoded and of the prepared one, for those that come from a server.
+    buffer: Option<Buffer>,
+    next_buffer: Option<Buffer>,
+    loading: Option<Loading>,
+    /// Set while the next track waits until the one being decoded is safely here.
+    postponed: bool,
+    /// When to ask again for a next track that its source could not give.
+    retry_at: Option<Instant>,
+    /// Set while the track being decoded has too little left to go on.
+    starved: bool,
     /// Set while the track being decoded runs at another rate than the device.
     resampler: Option<Resampler>,
     decoded: Vec<i32>,
@@ -102,6 +122,12 @@ impl<T: Clone + Send> Player<T> {
             decoding: None,
             prepared: None,
             wanted: None,
+            buffer: None,
+            next_buffer: None,
+            loading: None,
+            postponed: false,
+            retry_at: None,
+            starved: false,
             resampler: None,
             decoded: Vec::new(),
             block: Vec::new(),
@@ -300,6 +326,7 @@ impl<T: Clone + Send> Player<T> {
             return false;
         }
         self.announce();
+        self.check_loading();
         let worked = self.fill();
         self.finish_if_played();
         worked
@@ -307,15 +334,26 @@ impl<T: Clone + Send> Player<T> {
 
     fn stop(&mut self) {
         self.output = None;
-        self.sequence = None;
         self.decoding = None;
-        self.prepared = None;
-        self.wanted = None;
-        self.switching = None;
-        self.marks.clear();
         self.resampler = None;
+        self.forget();
+    }
+
+    /// Lets go of every track that is open or being opened, and of what was decoded.
+    fn forget(&mut self) {
         self.block.clear();
         self.sent = 0;
+        self.marks.clear();
+        self.switching = None;
+        self.sequence = None;
+        self.prepared = None;
+        self.wanted = None;
+        self.buffer = None;
+        self.next_buffer = None;
+        self.loading = None;
+        self.postponed = false;
+        self.retry_at = None;
+        self.starved = false;
     }
 
     fn pause(&mut self) {
@@ -329,6 +367,9 @@ impl<T: Clone + Send> Player<T> {
                 }
                 Err(error) => self.events.push(Event::OutputFailed(error)),
             }
+        } else if !self.paused && self.loading_current() {
+            self.paused = true;
+            self.events.push(Event::Paused);
         }
     }
 
@@ -337,11 +378,13 @@ impl<T: Clone + Send> Player<T> {
             return;
         }
         self.paused = false;
+        let loading = self.loading_current();
         match &mut self.output {
             Some(output) => match output.stream.set_running(true) {
                 Ok(()) => self.events.push(Event::Resumed),
                 Err(error) => self.events.push(Event::OutputFailed(error)),
             },
+            None if loading => self.events.push(Event::Resumed),
             // The device was lost. `marks` still says where.
             None => {
                 let start_ms = self.marks.front().map_or(0, |mark| mark.start_ms);
@@ -393,34 +436,45 @@ impl<T: Clone + Send> Player<T> {
         if self.listening.entry() != Some(id) {
             self.listening.end(Ended::Stopped);
         }
-        self.block.clear();
-        self.sent = 0;
-        self.marks.clear();
-        self.switching = None;
-        self.sequence = None;
-        self.prepared = None;
-        self.wanted = None;
+        // A track from a server that is already open only moves, which saves fetching it again.
+        let same = match (self.sequence.take(), self.buffer.take()) {
+            (Some(sequence), Some(buffer))
+                if self.decoding == Some(id) && self.switching.is_none() =>
+            {
+                Some((sequence.into_current(), buffer))
+            }
+            _ => None,
+        };
+        self.forget();
         if let Some(output) = &self.output {
             output.feed.discard();
         }
+        if self.load_current(id, position_ms, same) {
+            return;
+        }
         let opened = self.open(id).and_then(|mut decoder| {
-            let rate = u64::from(decoder.info().sample_rate_hz);
-            let mut frame = position_ms.saturating_mul(rate) / 1000;
-            if let Some(frames) = decoder.info().frames {
-                frame = frame.min(frames.saturating_sub(1));
-            }
-            if frame > 0 {
-                decoder.seek(frame)?;
-            }
-            Ok((decoder, frame * 1000 / rate))
+            Ok(Opened {
+                start_ms: place(&mut decoder, position_ms)?,
+                decoder,
+                buffer: None,
+            })
         });
+        self.start_current(id, opened);
+    }
+
+    fn start_current(&mut self, id: EntryId, opened: Result<Opened, DecodeError>) {
         match opened {
-            Ok((decoder, start_ms)) => {
+            Ok(Opened {
+                decoder,
+                start_ms,
+                buffer,
+            }) => {
                 let info = decoder.info();
                 if !self.open_output(info) {
                     return;
                 }
                 self.sequence = Some(Sequence::new(decoder));
+                self.buffer = buffer;
                 self.decoding = Some(id);
                 self.mark(id, start_ms);
                 // A paused device reaches nothing, so whoever shows the track is told now.
@@ -435,6 +489,12 @@ impl<T: Clone + Send> Player<T> {
 
     /// Reports an entry that cannot be played and goes on, unless every entry has failed.
     fn pass_over(&mut self, id: EntryId, error: DecodeError) {
+        if self.loses_source(&error) {
+            let heard = self.queue.current().is_some_and(|entry| entry.id == id);
+            let position = self.position_ms().filter(|_| heard);
+            self.lose_source(id, position.unwrap_or(0), error);
+            return;
+        }
         // Decoding runs ahead, so the one being heard can be the track before, of which only the last moment is lost.
         let before = self.listening.entry().is_some_and(|heard| heard != id);
         self.listening
@@ -545,45 +605,6 @@ impl<T: Clone + Send> Player<T> {
         }
     }
 
-    /// Opens the track after the one being decoded, so that the join has no gap. An entry that cannot be opened is
-    /// reported and the one after it is tried, at most once round the queue.
-    fn prepare_next(&mut self) {
-        let Some(decoding) = self.decoding else {
-            return;
-        };
-        let wanted = self.queue.after(decoding).map(|entry| entry.id);
-        if wanted == self.wanted || self.switching.is_some() {
-            return;
-        }
-        self.wanted = wanted;
-        let mut next = wanted;
-        let mut found = None;
-        for _ in 0..self.queue.len() {
-            let Some(id) = next else {
-                break;
-            };
-            match self.open(id) {
-                Ok(decoder) => {
-                    found = Some((id, decoder));
-                    break;
-                }
-                Err(error) => {
-                    self.events.push(Event::Failed(id, error));
-                    // With repeat one there is no other entry to go on to.
-                    next = self
-                        .queue
-                        .after(id)
-                        .map(|entry| entry.id)
-                        .filter(|after| *after != id);
-                }
-            }
-        }
-        self.prepared = found.as_ref().map(|(id, _)| *id);
-        if let Some(sequence) = &mut self.sequence {
-            sequence.queue(found.map(|(_, decoder)| decoder));
-        }
-    }
-
     /// Reports each track that the device has reached, in order, also when it passed several since the last look, and
     /// counts what was heard of each.
     fn announce(&mut self) {
@@ -646,16 +667,17 @@ impl<T: Clone + Send> Player<T> {
             let Some(sequence) = &mut self.sequence else {
                 return worked;
             };
+            self.starved = (self.buffer.as_ref()).is_some_and(|data| !data.ready(self.starved));
+            if self.starved {
+                return worked;
+            }
             self.sent = 0;
             self.block.clear();
             match sequence.next_block(&mut self.decoded) {
                 Ok(Step::Block) => self.take_decoded(),
                 Ok(Step::Joined) => {
                     if let Some(id) = self.prepared.take() {
-                        self.decoding = Some(id);
-                        self.mark(id, 0);
-                        self.wanted = None;
-                        self.prepare_next();
+                        self.go_on_with(id);
                     }
                     self.take_decoded();
                 }
@@ -663,8 +685,11 @@ impl<T: Clone + Send> Player<T> {
                 Ok(Step::End) => {
                     self.sequence = None;
                     self.flush();
+                    self.next_is_due();
                 }
                 Err(error) => {
+                    let trouble = self.buffer.as_ref().and_then(Buffer::trouble);
+                    let error = trouble.map_or(error, DecodeError::Read);
                     let failed = self.decoding;
                     self.sequence = None;
                     self.resampler = None;
@@ -710,10 +735,7 @@ impl<T: Clone + Send> Player<T> {
             return;
         };
         if self.convert(info.sample_rate_hz, format.sample_rate_hz, format.channels) {
-            self.decoding = Some(id);
-            self.mark(id, 0);
-            self.wanted = None;
-            self.prepare_next();
+            self.go_on_with(id);
         }
     }
 
@@ -728,7 +750,8 @@ impl<T: Clone + Send> Player<T> {
             .counters
             .draining
             .store(u64::from(drying), Ordering::Relaxed);
-        if !drying || self.sent < self.block.len() || !output.played_out() {
+        if !drying || self.loading.is_some() || self.sent < self.block.len() || !output.played_out()
+        {
             return;
         }
         // The device may have finished the last track since the look at the start of this step.
@@ -739,10 +762,7 @@ impl<T: Clone + Send> Player<T> {
             if let Some(id) = self.prepared.take()
                 && self.open_output(info)
             {
-                self.decoding = Some(id);
-                self.mark(id, 0);
-                self.wanted = None;
-                self.prepare_next();
+                self.go_on_with(id);
             }
         } else {
             self.stop();

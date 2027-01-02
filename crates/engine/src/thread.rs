@@ -1,6 +1,6 @@
 //! Runs a [`Player`] on its own thread.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -23,6 +23,7 @@ pub struct Engine<T> {
     position_ms: Arc<AtomicU64>,
     current: Arc<Mutex<Option<T>>>,
     output: Arc<Mutex<Option<Opened>>>,
+    waiting: Arc<AtomicBool>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -49,6 +50,8 @@ impl<T: Clone + Send + 'static> Engine<T> {
         let audible = Arc::clone(&current);
         let output = Arc::new(Mutex::new(None));
         let opened = Arc::clone(&output);
+        let waiting = Arc::new(AtomicBool::new(false));
+        let waits = Arc::clone(&waiting);
         let thread = std::thread::Builder::new()
             .name("rove-playback".to_owned())
             .spawn(move || {
@@ -62,11 +65,15 @@ impl<T: Clone + Send + 'static> Engine<T> {
                     }
                     player.tick();
                     position.store(player.position_ms().unwrap_or(0), Ordering::Relaxed);
+                    waits.store(player.waiting(), Ordering::Relaxed);
                     *opened.lock().unwrap_or_else(PoisonError::into_inner) = player.output();
                     for event in player.take_events() {
                         // Before the event goes out, so that whoever hears of it can ask what it was about.
                         match event {
-                            Event::Started(entry) | Event::Loaded(entry) => {
+                            Event::Started(entry)
+                            | Event::Loaded(entry)
+                            | Event::Loading(entry)
+                            | Event::SourceLost(entry, _) => {
                                 let item =
                                     player.queue().get(entry).map(|entry| entry.item.clone());
                                 *audible.lock().unwrap_or_else(PoisonError::into_inner) = item;
@@ -93,6 +100,7 @@ impl<T: Clone + Send + 'static> Engine<T> {
             position_ms,
             current,
             output,
+            waiting,
             thread: Mutex::new(Some(thread)),
         };
         Ok((engine, Told { events, listens }))
@@ -121,6 +129,11 @@ impl<T: Clone + Send + 'static> Engine<T> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// Whether the listener waits for the source of the current track.
+    pub fn waiting(&self) -> bool {
+        self.waiting.load(Ordering::Relaxed)
     }
 
     pub fn position_ms(&self) -> u64 {

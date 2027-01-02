@@ -40,6 +40,8 @@ pub enum Event {
     Started(EntryId),
     /// This entry is the current one, and nothing of it has been heard yet because playback is paused.
     Loaded(EntryId),
+    /// This entry is the current one and is being fetched from its source.
+    Loading(EntryId),
     Paused,
     Resumed,
     Stopped,
@@ -55,4 +57,6 @@ pub enum Event {
     /// The device has gone, so playback is paused. Resume opens the default device again.
     DeviceLost,
     OutputFailed(OutputError),
+    /// The source of this entry does not answer, so playback is paused there. Resume tries again.
+    SourceLost(EntryId, DecodeError),
 }

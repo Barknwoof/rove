@@ -6,6 +6,9 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - crates/app/**
+      - crates/engine/**
+      - crates/library/**
       - crates/net/**
       - crates/provider/**
       - crates/subsonic/**
