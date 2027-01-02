@@ -40,7 +40,7 @@ export component SearchScreen {
                 playing-key: Player.playing-key;
                 has-second-line: true;
                 has-album: true;
-                activated => { Finder.play(self.current); }
+                activated => { Finder.choose(self.current); }
                 favourite-chosen(key, favourite) => { Catalogue.set-favourite(key, favourite); }
                 add-chosen(key, title) => { Picker.pick(key, title); }
             }

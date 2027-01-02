@@ -134,7 +134,7 @@ export component SettingsScreen inherits Page {
             BodyText {
                 max-width: Tokens.size-reading;
                 text: Player.report-plays
-                    ? @tr("When you have heard half of a song, or four minutes, its server counts it as played.")
+                    ? @tr("When you have heard half of a song, or four minutes, its server counts it as played. Songs of 30 seconds or less do not count.")
                     : @tr("Your servers do not hear from Rove which songs you played.");
             }
         }

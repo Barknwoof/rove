@@ -12,7 +12,7 @@ use super::covers::Covers;
 use super::player;
 use super::rows::{PagedRows, track_of};
 use crate::core::Core;
-use crate::ui::{Catalogue, ChangeState, Finder, MainWindow, Rows, Section, Sections};
+use crate::ui::{Catalogue, ChangeState, Finder, MainWindow, RowData, Rows, Section, Sections};
 
 pub struct Library {
     window: slint::Weak<MainWindow>,
@@ -23,6 +23,8 @@ pub struct Library {
     list: RefCell<Option<Rc<PagedRows>>>,
     /// What was opened, from the section inwards. The last one is shown.
     inside: RefCell<Vec<Inside>>,
+    /// What is opened as soon as the window is in its section.
+    arriving: RefCell<Option<Inside>>,
     /// Counts the lists that were asked for, so that a late answer for an earlier one is dropped.
     turn: Cell<u64>,
     refresh: Cell<Refresh>,
@@ -42,14 +44,40 @@ struct Inside {
     row: i32,
 }
 
+impl Inside {
+    fn new(what: What, data: RowData, row: i32) -> Self {
+        let details = [data.artist.as_str(), data.trailing.as_str()];
+        let details: Vec<_> = details
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .collect();
+        Self {
+            what,
+            title: data.title,
+            detail: details.join(" · ").into(),
+            editable: data.editable,
+            row,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
-enum What {
+pub(super) enum What {
     Album(i64),
     Artist(i64),
     Playlist(i64),
 }
 
 impl What {
+    /// The section whose list has it.
+    fn section(self) -> Section {
+        match self {
+            Self::Album(_) => Section::Albums,
+            Self::Artist(_) => Section::Artists,
+            Self::Playlist(_) => Section::Playlists,
+        }
+    }
+
     fn view(self) -> ViewKind {
         match self {
             Self::Album(id) => ViewKind::AlbumTracks(id),
@@ -110,6 +138,7 @@ impl Library {
             spawn,
             list: RefCell::default(),
             inside: RefCell::default(),
+            arriving: RefCell::default(),
             turn: Cell::new(0),
             refresh: Cell::new(Refresh::Idle),
             me: me.clone(),
@@ -127,7 +156,10 @@ impl Library {
         let weak = Rc::downgrade(&library);
         catalogue.on_show(move |section| {
             if let Some(library) = weak.upgrade() {
-                library.leave(section, 0);
+                match library.arriving.take() {
+                    Some(inside) => library.show(section, vec![inside], -1),
+                    None => library.leave(section, 0),
+                }
             }
         });
         let weak = Rc::downgrade(&library);
@@ -212,6 +244,14 @@ impl Library {
         }
     }
 
+    /// Goes to the section of something that was found elsewhere, and opens it there.
+    pub(super) fn visit(&self, what: What, data: RowData) {
+        if let Some(window) = self.window.upgrade() {
+            self.arriving.replace(Some(Inside::new(what, data, -1)));
+            window.global::<Sections>().set_current(what.section());
+        }
+    }
+
     /// Opens the album, artist or playlist at this row.
     fn open(&self, row: u32) {
         let Some(window) = self.window.upgrade() else {
@@ -227,19 +267,8 @@ impl Library {
             Rows::Playlists => What::Playlist(id),
             Rows::Songs => return,
         };
-        let details = [data.artist.as_str(), data.trailing.as_str()];
-        let details: Vec<_> = details
-            .into_iter()
-            .filter(|text| !text.is_empty())
-            .collect();
         let mut inside = self.inside.borrow().clone();
-        inside.push(Inside {
-            what,
-            title: data.title,
-            editable: data.editable,
-            detail: details.join(" · ").into(),
-            row: i32::try_from(row).unwrap_or(-1),
-        });
+        inside.push(Inside::new(what, data, i32::try_from(row).unwrap_or(-1)));
         self.show(window.global::<Sections>().get_current(), inside, -1);
         if let What::Playlist(id) = what {
             let refreshed = self.core.refresh_playlist(id);

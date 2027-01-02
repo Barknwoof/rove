@@ -17,6 +17,7 @@ export struct RowData {
     favourite: bool,
     // Among the results of a search, which also hold songs.
     is-album: bool,
+    is-artist: bool,
     is-playlist: bool,
     // A playlist that this account may change.
     editable: bool,
@@ -95,14 +96,14 @@ component ListRow {
                             : Tokens.text-primary;
                         strong: root.current || root.playing;
                     }
-                    if root.has-second-line: DetailText {
+                    if root.has-second-line && !root.data.is-artist: DetailText {
                         text: root.data.is-playlist ? @tr("{n} song" | "{n} songs" % root.data.songs) : root.data.artist;
                     }
                 }
                 if root.has-album: LabelText {
                     horizontal-stretch: 2;
                     preferred-width: 0px;
-                    text: root.data.is-album ? @tr("Album") : root.data.album;
+                    text: root.data.is-album ? @tr("Album") : root.data.is-artist ? @tr("Artist") : root.data.album;
                     color: Tokens.text-secondary;
                 }
                 // For the mouse. The keyboard has the Delete key.
@@ -226,6 +227,7 @@ component RowListBase inherits ListView {
         accessible-role: list-item;
         accessible-label: !data.loaded ? @tr("Loading")
             : data.is-playlist ? @tr("{0}, {n} song" | "{0}, {n} songs" % data.songs, data.title)
+            : data.is-artist && root.has-album ? @tr("{0}, artist", data.title)
             : data.is-album && root.has-album ? @tr("{0}, {1}, album", data.title, data.artist)
             : data.album != "" ? @tr("{0}, {1}, {2}, {3}", data.title, data.artist, data.album, data.trailing)
             : data.trailing != "" ? @tr("{0}, {1}, {2}", data.title, data.artist, data.trailing)
