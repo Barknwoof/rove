@@ -13,14 +13,14 @@ use std::thread;
 use std::time::Duration;
 
 use rove_app::{
-    DeviceInfo, Event, EventListener, FolderScan, FolderWatch, NowPlaying, OutputBackend,
-    PageAnswer, Platform, PlayFrom, PlayProblem, Playback, RateChange, Repeat, Rove, SecretState,
-    Signal, SystemClock, ViewId, ViewInfo, ViewKind,
+    DeviceInfo, Event, EventListener, FolderScan, FolderWatch, NewServer, NowPlaying, OpId,
+    OutputBackend, PageAnswer, Platform, PlayFrom, PlayProblem, Playback, RateChange, Repeat, Rove,
+    SecretState, ServerInfo, Signal, Synced, SystemClock, ViewId, ViewInfo, ViewKind,
 };
 use rove_output::DesktopOutput;
 use rove_platform::Paths;
 use rove_types::config::{AppearanceConfig, ConfigError};
-use rove_types::{RoveError, StorageErrorKind};
+use rove_types::{RoveError, SourceId, StorageErrorKind};
 
 use crate::platform::{DesktopPaths, open_secret_store, start_logging};
 
@@ -253,6 +253,50 @@ impl Core {
         &self,
     ) -> impl Future<Output = Result<FolderScan, RoveError>> + 'static {
         self.rove.run_blocking(Rove::rescan_music_folders)
+    }
+
+    pub fn servers(&self) -> impl Future<Output = Result<Vec<ServerInfo>, RoveError>> + 'static {
+        self.rove.run_blocking(Rove::servers)
+    }
+
+    /// Signs in and adds the server. Read it with [`sync_source`](Self::sync_source) afterwards.
+    pub fn add_server(
+        &self,
+        new: NewServer,
+    ) -> impl Future<Output = Result<ServerInfo, RoveError>> + 'static {
+        let added = self.rove.add_server(self.rove.new_operation(), new);
+        let rove = Arc::clone(&self.rove);
+        async move {
+            let id = added.await?;
+            let servers = rove.run_blocking(Rove::servers).await?;
+            let server = servers.into_iter().find(|server| server.id == id);
+            server.ok_or(RoveError::NotFound { what: "server" })
+        }
+    }
+
+    pub fn new_operation(&self) -> OpId {
+        self.rove.new_operation()
+    }
+
+    pub fn cancel(&self, op: OpId) {
+        self.rove.cancel(op);
+    }
+
+    /// Reads what is new on a server.
+    pub fn sync_source(
+        &self,
+        op: OpId,
+        id: SourceId,
+    ) -> impl Future<Output = Result<Synced, RoveError>> + 'static {
+        self.rove.sync_source(op, id)
+    }
+
+    pub fn remove_source(
+        &self,
+        id: SourceId,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove
+            .run_blocking(move |rove| rove.remove_source(&id).map(|_| ()))
     }
 
     /// Watches the folders that are not watched yet, so that changes show while the program runs.

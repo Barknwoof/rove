@@ -1,0 +1,39 @@
+// The music servers that Rove is connected to. The program fills it (src/screens/servers.rs).
+
+export enum ServerState { ready, reading, failed }
+
+// Why a server could not be added or read.
+export enum ServerTrouble { none, address, user, away, insecure, login, locked, not-a-server, login-store, login-lost, other }
+
+export struct ServerData { name: string, address: string, state: ServerState, trouble: ServerTrouble }
+
+export global Servers {
+    in property <[ServerData]> servers;
+    // Signing in to a new server.
+    in property <bool> adding;
+    in property <ServerTrouble> trouble;
+
+    // What the user has typed. The program clears it once the server is added.
+    in-out property <string> address;
+    in-out property <string> user;
+    in-out property <string> password;
+
+    callback add();
+    // Reads what is new on the server at this row.
+    callback read(row: int);
+    callback remove(row: int);
+
+    public pure function explain(trouble: ServerTrouble) -> string {
+        if (trouble == ServerTrouble.address) { return @tr("That is not an address Rove can use. It looks like music.example.com or http://192.168.1.10:4533."); }
+        if (trouble == ServerTrouble.user) { return @tr("Enter your user name."); }
+        if (trouble == ServerTrouble.away) { return @tr("The server does not answer. Check the address, and that the server is running."); }
+        if (trouble == ServerTrouble.insecure) { return @tr("The server's certificate could not be verified, so Rove did not send your password."); }
+        if (trouble == ServerTrouble.login) { return @tr("The server refused this user name or password."); }
+        if (trouble == ServerTrouble.locked) { return @tr("Too many failed sign-ins. The server has locked you out for now."); }
+        if (trouble == ServerTrouble.not-a-server) { return @tr("There is no Navidrome or Subsonic server at this address."); }
+        if (trouble == ServerTrouble.login-store) { return @tr("Your system's password store did not take the login."); }
+        if (trouble == ServerTrouble.login-lost) { return @tr("Rove no longer has the login for this server. Add the server again with your password."); }
+        if (trouble == ServerTrouble.other) { return @tr("Something went wrong. Try again."); }
+        return "";
+    }
+}

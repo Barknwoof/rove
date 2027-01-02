@@ -6,15 +6,17 @@ import { FolderState, Player, PlayTrouble, SignalVerdict } from "player.slint";
 import { Choice } from "components/choice-group.slint";
 import { PlayerBar } from "components/player-bar.slint";
 import { RowData } from "components/row-list.slint";
+import { Servers, ServerState, ServerTrouble, ServerData } from "servers.slint";
 import { Section, SectionInfo, Sections } from "sections.slint";
 import { Sidebar } from "components/sidebar.slint";
 import { AboutScreen, AppInfo } from "screens/about.slint";
 import { LibraryScreen } from "screens/library.slint";
 import { ProblemScreen } from "screens/problem.slint";
+import { ServersScreen } from "screens/servers.slint";
 import { SettingsScreen } from "screens/settings.slint";
 
 export {
-    App, AppInfo, Appearance, Catalogue, Choice, FolderState, LoginStorage, Player, PlayTrouble, SignalVerdict, Problem, RowData, Section, Sections, Stage, ThemeChoice, Tokens
+    App, AppInfo, Appearance, Catalogue, Choice, FolderState, LoginStorage, Player, PlayTrouble, SignalVerdict, Problem, RowData, Section, Sections, ServerData, Servers, ServerState, ServerTrouble, Stage, ThemeChoice, Tokens
 }
 
 export component MainWindow inherits Window {
@@ -42,6 +44,7 @@ export component MainWindow inherits Window {
                     for info in Sections.all: Rectangle {
                         if info.section == Sections.current && info.empty-title != "": LibraryScreen { info: info; width: 100%; height: 100%; }
                     }
+                    if Sections.current == Section.servers: ServersScreen { width: 100%; height: 100%; }
                     if Sections.current == Section.settings: SettingsScreen { width: 100%; height: 100%; }
                 }
                 if Sections.current == Section.about: AboutScreen { width: 100%; height: 100%; }

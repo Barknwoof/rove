@@ -5,6 +5,7 @@ mod library;
 mod pages;
 mod player;
 mod rows;
+mod servers;
 #[cfg(test)]
 mod tests;
 
@@ -22,6 +23,7 @@ use slint::{ComponentHandle as _, Timer, TimerMode, Weak};
 use crate::core::{Core, StartError, Startup};
 use crate::ui::{App, AppInfo, Catalogue, LoginStorage, MainWindow, Problem, Stage};
 use library::Library;
+use servers::ServerList;
 
 /// Until then the window is not shown, so that it appears once, in the right theme and with its content.
 const PATIENCE: Duration = Duration::from_millis(400);
@@ -52,6 +54,7 @@ enum State {
     Ready {
         core: Rc<Core>,
         _library: Rc<Library>,
+        _servers: Rc<ServerList>,
         _player: Timer,
     },
     Failed,
@@ -129,10 +132,12 @@ impl Screens {
             }
         });
         library.refresh();
+        let servers = ServerList::connect(&window, &core, self.spawn);
         let player = player::connect(&window, &core, self.spawn);
         self.state.replace(State::Ready {
             core,
             _library: library,
+            _servers: servers,
             _player: player,
         });
         app.set_stage(Stage::Ready);

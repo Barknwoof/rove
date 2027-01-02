@@ -1,0 +1,120 @@
+import { Tokens } from "../tokens.slint";
+import { App, LoginStorage } from "../app.slint";
+import { ServerData, Servers, ServerState, ServerTrouble } from "../servers.slint";
+import { ActionButton } from "../components/action-button.slint";
+import { Page } from "../components/page.slint";
+import { BodyText, CaptionText, HeadingText } from "../components/text.slint";
+import { TextField } from "../components/text-field.slint";
+
+component ServerCard inherits VerticalLayout {
+    in property <ServerData> server;
+    // Removing is asked about once more, in place.
+    private property <bool> sure;
+    callback read();
+    callback remove();
+
+    spacing: Tokens.spacing-sm;
+    alignment: start;
+
+    HeadingText { text: root.server.name; }
+    CaptionText { text: root.server.address; overflow: elide; }
+    CaptionText {
+        color: root.server.state == ServerState.failed ? Tokens.text-error : Tokens.text-secondary;
+        wrap: word-wrap;
+        text: root.server.state == ServerState.reading ? @tr("Reading your library…")
+            : root.server.state == ServerState.failed ? Servers.explain(root.server.trouble)
+            : @tr("Your library is up to date.");
+    }
+    if !root.sure: HorizontalLayout {
+        alignment: start;
+        spacing: Tokens.spacing-sm;
+        if root.server.state != ServerState.reading: ActionButton {
+            label: @tr("Read again");
+            activated => { root.read(); }
+        }
+        ActionButton {
+            label: @tr("Remove");
+            activated => { root.sure = true; }
+        }
+    }
+    if root.sure: VerticalLayout {
+        spacing: Tokens.spacing-sm;
+        BodyText { text: @tr("Remove {0} from Rove? Nothing on the server changes, and your listening history stays.", root.server.name); }
+        HorizontalLayout {
+            alignment: start;
+            spacing: Tokens.spacing-sm;
+            ActionButton {
+                label: @tr("Remove server");
+                activated => { root.remove(); }
+            }
+            ActionButton {
+                label: @tr("Keep it");
+                activated => { root.sure = false; }
+            }
+        }
+    }
+}
+
+export component ServersScreen inherits Page {
+    title: @tr("Servers");
+
+    for server[row] in Servers.servers: ServerCard {
+        server: server;
+        read => { Servers.read(row); }
+        remove => { Servers.remove(row); }
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        VerticalLayout {
+            width: Tokens.size-reading;
+            spacing: Tokens.spacing-md;
+            HeadingText { text: @tr("Add a server"); }
+            BodyText { text: @tr("Rove plays from Navidrome and other servers that work with Subsonic apps."); }
+            TextField {
+                label: @tr("Address");
+                example: "music.example.com";
+                enabled: !Servers.adding;
+                text <=> Servers.address;
+                accepted => { Servers.add(); }
+                item-focused(top, height) => { root.reveal(top, height); }
+            }
+            if Servers.address.to-lowercase().starts-with("http://"): CaptionText {
+                wrap: word-wrap;
+                text: @tr("This address is not encrypted. Others on the network can see what you send. Use it only at home.");
+            }
+            TextField {
+                label: @tr("User name");
+                enabled: !Servers.adding;
+                text <=> Servers.user;
+                accepted => { Servers.add(); }
+                item-focused(top, height) => { root.reveal(top, height); }
+            }
+            TextField {
+                label: @tr("Password");
+                secret: true;
+                enabled: !Servers.adding;
+                text <=> Servers.password;
+                accepted => { Servers.add(); }
+                item-focused(top, height) => { root.reveal(top, height); }
+            }
+            if App.login-storage != LoginStorage.kept: CaptionText {
+                wrap: word-wrap;
+                text: @tr("Rove cannot keep your login on this system, so you will have to add the server again after a restart.");
+            }
+            if Servers.trouble != ServerTrouble.none: BodyText {
+                color: Tokens.text-error;
+                text: Servers.explain(Servers.trouble);
+            }
+            if Servers.adding: BodyText { text: @tr("Signing in…"); }
+            if !Servers.adding: HorizontalLayout {
+                alignment: start;
+                ActionButton {
+                    label: @tr("Add server");
+                    activated => { Servers.add(); }
+                    focused => { root.reveal(self.absolute-position.y, self.height); }
+                }
+            }
+        }
+    }
+}

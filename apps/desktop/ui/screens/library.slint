@@ -2,7 +2,7 @@ import { Tokens } from "../tokens.slint";
 import { Catalogue } from "../catalogue.slint";
 import { Player } from "../player.slint";
 import { ActionButton } from "../components/action-button.slint";
-import { Section, SectionInfo } from "../sections.slint";
+import { Section, SectionInfo, Sections } from "../sections.slint";
 import { EmptyState } from "../components/empty-state.slint";
 import { Page } from "../components/page.slint";
 import { RowList } from "../components/row-list.slint";
@@ -24,13 +24,18 @@ component EmptyScreen inherits Page {
         body: Catalogue.failed ? @tr("Your music is still there. Go to another section and come back to try again.")
             : root.not-built ? @tr("This early version shows your music under Albums, Artists and Songs.")
             : Catalogue.has-sources ? root.info.empty-body + " " + @tr("Your music sources have not brought any yet.")
-            : root.info.empty-body + " " + @tr("This early version plays music files from a folder. It cannot connect to a server yet.");
+            : root.info.empty-body + " " + @tr("Add a folder with music files, or a server.");
     }
     if Catalogue.known && !Catalogue.has-music: HorizontalLayout {
         alignment: start;
+        spacing: Tokens.spacing-sm;
         ActionButton {
             label: @tr("Add a music folder");
             activated => { Player.add-folder(); }
+        }
+        ActionButton {
+            label: @tr("Add a server");
+            activated => { Sections.current = Section.servers; }
         }
     }
 }
