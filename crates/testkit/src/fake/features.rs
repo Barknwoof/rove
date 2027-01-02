@@ -160,6 +160,7 @@ impl Playlists for FakeProvider {
                 track_count: count(tracks.len()),
                 updated_ms: Some(self.clock.now_ms()),
                 editable: true,
+                public: Some(false),
                 artwork: None,
             };
             if !garbage {
@@ -196,6 +197,7 @@ impl Playlists for FakeProvider {
             if let Some(comment) = edit.comment {
                 header.comment = Some(comment);
             }
+            header.public = edit.public.or(header.public);
             header.track_count = count(members.len());
             header.updated_ms = Some(now);
             Ok(())

@@ -61,6 +61,7 @@ impl FakeLibrary {
                 track_count: Some(3),
                 updated_ms: None,
                 editable: true,
+                public: Some(false),
                 artwork: None,
             };
             library.playlists.push((playlist, members));

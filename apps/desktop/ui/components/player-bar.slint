@@ -99,7 +99,10 @@ export component PlayerBar inherits VerticalLayout {
     // Too narrow for everything in one row, so moving in the track gets its own.
     in property <bool> narrow;
 
-    if Picker.added-to != "": Notice { text: @tr("Added to {0}.", Picker.added-to); }
+    if Picker.added-to != "": Notice {
+        text: Picker.other-visibility ? @tr("Added to {0}, but the server did not make it as private or public as you chose. Open it to try again.", Picker.added-to)
+            : @tr("Added to {0}.", Picker.added-to);
+    }
     if Player.folder == FolderState.reading: Notice { text: @tr("Reading your folder…"); }
     if Player.folder == FolderState.failed: Notice { error: true; text: @tr("That folder could not be read."); }
     if Player.folder == FolderState.idle && Player.unreadable > 0: Notice {

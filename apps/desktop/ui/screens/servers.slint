@@ -39,7 +39,7 @@ component ServerCard inherits VerticalLayout {
     }
     if root.sure: VerticalLayout {
         spacing: Tokens.spacing-sm;
-        BodyText { text: @tr("Remove {0} from Rove? Nothing on the server changes, and your listening history stays.", root.server.name); }
+        BodyText { text: @tr("Remove {0} from Rove? Its downloaded songs are deleted from this computer. Nothing on the server changes, and your listening history stays.", root.server.name); }
         HorizontalLayout {
             alignment: start;
             spacing: Tokens.spacing-sm;

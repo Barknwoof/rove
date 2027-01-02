@@ -61,7 +61,12 @@ impl SubsonicProvider {
         self.check_playlist(playlist)?;
         self.check_tracks(&edit.append)?;
         let id = &*playlist.remote_id;
-        let header = [("name", &edit.name), ("comment", &edit.comment)];
+        let public = edit.public.map(|public| public.to_string());
+        let header = [
+            ("name", &edit.name),
+            ("comment", &edit.comment),
+            ("public", &public),
+        ];
         let header = header
             .iter()
             .filter_map(|(name, value)| Some((*name, value.as_deref()?)));

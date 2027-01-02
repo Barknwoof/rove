@@ -19,9 +19,13 @@ export global Picker {
     in property <string> song;
     // Part of a name to look for, or the name of a new playlist.
     in-out property <string> text;
+    // Whether everyone on the server sees the new playlist.
+    in-out property <bool> public;
     in property <[RowData]> rows;
     // The playlist that got the song a moment ago, or empty.
     in property <string> added-to;
+    // The server did not make that new playlist private or public as it was asked to.
+    in property <bool> other-visibility;
 
     // Opens it for the song with this `key`.
     callback pick(key: string, title: string);

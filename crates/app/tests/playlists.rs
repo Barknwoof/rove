@@ -145,7 +145,20 @@ fn playlists_are_made_changed_and_deleted_on_the_server_first() {
     wait(rove.refresh_playlist(night)).unwrap();
     assert_eq!(now()[0].1, ["Song 1", "Song 1"]);
 
-    let made = wait(rove.create_playlist(id.clone(), " New one ".into(), vec![song(0)])).unwrap();
+    let made = rove.create_playlist(id.clone(), " New one ".into(), true, vec![song(0)]);
+    let made = wait(made).unwrap();
+    assert_eq!((made.public, server.is_public(1)), (Some(true), true));
+    let made = made.id;
+    wait(rove.set_playlist_public(made, false)).unwrap();
+    wait(rove.set_playlist_public(night, true)).unwrap();
+    assert!(server.is_public(0) && !server.is_public(1));
+    let public = || {
+        playlists(&rove)
+            .iter()
+            .map(|row| row.public)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(public(), [Some(false), Some(true)]);
     wait(rove.rename_playlist(night, "Day".into())).unwrap();
     let both = [("Day".to_owned(), 2), ("New one".to_owned(), 1)];
     let counts: Vec<_> = now()
@@ -159,6 +172,8 @@ fn playlists_are_made_changed_and_deleted_on_the_server_first() {
     server.take_down(true);
     assert!(wait(rove.add_to_playlist(made, vec![song(1)])).is_err());
     assert!(wait(rove.delete_playlist(made)).is_err());
+    assert!(wait(rove.set_playlist_public(made, true)).is_err());
+    assert_eq!(public(), [Some(true), Some(false)]);
     assert_eq!(now().len(), 2);
     server.take_down(false);
     wait(rove.delete_playlist(made)).unwrap();

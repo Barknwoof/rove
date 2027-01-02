@@ -171,6 +171,8 @@ pub struct PlaylistRow {
     pub track_count: u32,
     /// False when this account may not change it.
     pub editable: bool,
+    /// Whether the other accounts of the server see it, if it says so.
+    pub public: Option<bool>,
     pub artwork: Option<Artwork>,
 }
 
@@ -246,6 +248,7 @@ impl From<rove_app::PlaylistRow> for PlaylistRow {
             comment: row.comment,
             track_count: row.track_count,
             editable: row.editable,
+            public: row.public,
             artwork: row.artwork.map(Artwork::from),
         }
     }

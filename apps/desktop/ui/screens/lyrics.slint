@@ -48,8 +48,6 @@ component Lines inherits FocusScope {
             root.scroll-to(0px);
         } else if (event.text == Key.End) {
             root.scroll-to(-view.content-height);
-        } else if (event.text == Key.Escape) {
-            Lyrics.open = false;
         } else {
             return reject;
         }
@@ -104,9 +102,28 @@ component Lines inherits FocusScope {
     }
 }
 
-export component LyricsScreen inherits Rectangle {
+export component LyricsScreen inherits FocusScope {
+    private property <LyricsState> state: Lyrics.state;
+
+    // The lines take the keyboard when there are any. Without them the page does, for the Escape key.
+    function take-keyboard() {
+        if (root.state != LyricsState.ready) {
+            root.focus();
+        }
+    }
+
     accessible-role: main;
     accessible-label: @tr("Lyrics");
+    init => { root.take-keyboard(); }
+    changed state => { root.take-keyboard(); }
+    // Also hears what the lines and the buttons do not use.
+    key-pressed(event) => {
+        if (event.text != Key.Escape) {
+            return reject;
+        }
+        Lyrics.open = false;
+        return accept;
+    }
 
     VerticalLayout {
         VerticalLayout {

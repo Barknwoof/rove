@@ -1,11 +1,11 @@
 import { Tokens } from "tokens.slint";
 import { App, LoginStorage, Problem, Stage } from "app.slint";
 import { Appearance, ThemeChoice } from "appearance.slint";
-import { Catalogue, ChangeState, Rows } from "catalogue.slint";
+import { Catalogue, ChangeState, Downloads, Rows } from "catalogue.slint";
 import { FolderState, Player, PlayTrouble, SignalVerdict } from "player.slint";
 import { Choice } from "components/choice-group.slint";
 import { PlayerBar } from "components/player-bar.slint";
-import { RowData } from "components/row-list.slint";
+import { RowData, Visibility } from "components/row-list.slint";
 import { Servers, ServerState, ServerTrouble, ServerData } from "servers.slint";
 import { Section, SectionInfo, Sections } from "sections.slint";
 import { Sidebar } from "components/sidebar.slint";
@@ -22,7 +22,7 @@ import { ServersScreen } from "screens/servers.slint";
 import { SettingsScreen } from "screens/settings.slint";
 
 export {
-    App, AppInfo, Appearance, Catalogue, ChangeState, Choice, Finder, FolderState, LoginStorage, Lyrics, LyricsState, Picker, PickerState, Player, PlayTrouble, SignalVerdict, Problem, RowData, Rows, Section, Sections, ServerData, Servers, ServerState, ServerTrouble, Stage, ThemeChoice, Tokens
+    App, AppInfo, Appearance, Catalogue, ChangeState, Choice, Downloads, Finder, FolderState, LoginStorage, Lyrics, LyricsState, Picker, PickerState, Player, PlayTrouble, SignalVerdict, Problem, RowData, Rows, Section, Sections, ServerData, Servers, ServerState, ServerTrouble, Stage, ThemeChoice, Tokens, Visibility
 }
 
 export component MainWindow inherits Window {
