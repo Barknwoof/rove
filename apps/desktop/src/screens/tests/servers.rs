@@ -287,3 +287,21 @@ fn a_playlist_opens_plays_and_closes() {
     click(&window, "Playlists");
     assert!(!catalogue.get_inside());
 }
+
+#[test]
+fn play_counts_can_be_left_alone() {
+    let window = open();
+    let player = window.global::<Player>();
+    assert!(player.get_report_plays());
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(1000.0, 2000.0));
+    window.global::<Sections>().set_current(Section::Settings);
+    settle();
+    click(&window, "Leave alone");
+    assert!(!player.get_report_plays());
+    let folder = Rc::clone(&window.folder);
+    drop(window);
+    let window = open_in(&folder);
+    assert!(!window.global::<Player>().get_report_plays());
+}

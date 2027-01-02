@@ -15,10 +15,10 @@ use tokio::task::{JoinError, JoinHandle};
 use crate::artwork::Covers;
 use crate::credentials::error_kind;
 use crate::events::{Event, EventListener, Events, OperationOutcome};
-use crate::favourites::Turns;
 use crate::gate::Gate;
 use crate::operations::{Cancellation, OpId, Operations, Running};
 use crate::providers::ProviderRegistry;
+use crate::telling::Turns;
 use crate::views::Views;
 use crate::{closed, internal, lock};
 

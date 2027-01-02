@@ -7,7 +7,6 @@
 mod artwork;
 mod credentials;
 mod events;
-mod favourites;
 mod folders;
 mod gate;
 mod library;
@@ -19,6 +18,7 @@ mod servers;
 mod session;
 mod sources;
 mod streaming;
+mod telling;
 mod views;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod watching;

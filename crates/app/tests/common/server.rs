@@ -22,11 +22,15 @@ struct State {
     refuses: AtomicBool,
     /// Cuts every connection without an answer.
     down: AtomicBool,
+    /// Does so for everything but music.
+    only_streams: AtomicBool,
     sign_ins: AtomicUsize,
     /// The title and the file of each song.
     songs: Mutex<Vec<(String, Vec<u8>)>>,
     /// The songs, albums and artists that are favourites there.
     stars: Mutex<BTreeSet<String>>,
+    /// The song and the time of each play that was reported.
+    plays: Mutex<Vec<(String, i64)>>,
     playlists: Mutex<Vec<Playlist>>,
     playlist_reads: AtomicUsize,
     /// Where each request for a song began.
@@ -101,12 +105,27 @@ impl Server {
         self.state.down.store(down, Ordering::SeqCst);
     }
 
+    pub fn only_stream(&self, only: bool) {
+        self.state.only_streams.store(only, Ordering::SeqCst);
+    }
+
     pub fn sign_ins(&self) -> usize {
         self.state.sign_ins.load(Ordering::SeqCst)
     }
 
     pub fn drop_last_song(&self) {
         self.state.songs.lock().unwrap().pop();
+    }
+
+    /// Adds a silent song of this length.
+    pub fn add_silence(&self, seconds: u32) {
+        let mut songs = self.state.songs.lock().unwrap();
+        let title = format!("Song {}", songs.len());
+        songs.push((title, silence(seconds)));
+    }
+
+    pub fn plays(&self) -> Vec<(String, i64)> {
+        self.state.plays.lock().unwrap().clone()
     }
 
     pub fn add_playlist(&self, name: &str, songs: &[usize]) {
@@ -140,6 +159,30 @@ impl Server {
     pub fn streams(&self) -> Vec<u64> {
         self.state.streams.lock().unwrap().clone()
     }
+}
+
+const SILENCE_BYTES_PER_SECOND: u32 = 16_000;
+
+/// A WAV file with one channel of 16 bits at 8 kHz.
+fn silence(seconds: u32) -> Vec<u8> {
+    let length = seconds * SILENCE_BYTES_PER_SECOND;
+    let mut file = Vec::new();
+    file.extend(b"RIFF");
+    file.extend((length + 36).to_le_bytes());
+    file.extend(b"WAVEfmt ");
+    file.extend(16_u32.to_le_bytes());
+    for half in [1_u16, 1] {
+        file.extend(half.to_le_bytes());
+    }
+    file.extend(8000_u32.to_le_bytes());
+    file.extend(SILENCE_BYTES_PER_SECOND.to_le_bytes());
+    for half in [2_u16, 16] {
+        file.extend(half.to_le_bytes());
+    }
+    file.extend(b"data");
+    file.extend(length.to_le_bytes());
+    file.resize(44 + length as usize, 0);
+    file
 }
 
 fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
@@ -177,6 +220,9 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
     let value = |name: &str| values.get(name).copied().unwrap_or_default();
     let endpoint = path.trim_start_matches("/rest/").trim_end_matches(".view");
     let songs = state.songs.lock().unwrap().clone();
+    if state.only_streams.load(Ordering::SeqCst) && endpoint != "stream" {
+        return Ok(());
+    }
 
     if endpoint == "stream" && !state.refuses.load(Ordering::SeqCst) {
         let whole = &songs[value("id")[2..].parse::<usize>().unwrap()].1;
@@ -212,12 +258,18 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
 
     let song = |at: usize| {
         let (title, file) = &songs[at];
+        let silence = file.starts_with(b"RIFF");
+        let seconds = if silence {
+            file.len() / SILENCE_BYTES_PER_SECOND as usize
+        } else {
+            1
+        };
         let id = format!("so{at}");
         let starred = state.stars.lock().unwrap().contains(&id);
         let starred = starred.then_some("2027-01-02T09:00:00Z");
         json!({"id": id, "starred": starred, "isDir": false, "title": title, "album": "Night Drive",
             "albumId": "al1", "artist": "Mara Voss", "artistId": "ar1", "track": at + 1,
-            "size": file.len(), "suffix": "flac", "contentType": "audio/flac", "duration": 1,
+            "size": file.len(), "suffix": "flac", "contentType": "audio/flac", "duration": seconds,
             "samplingRate": 44100, "bitDepth": 16, "channelCount": 2})
     };
     let first_page = |list: &str| value(list) == "0" || value(list).is_empty();
@@ -235,6 +287,11 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
             } else {
                 stars.remove(&id);
             }
+            json!({})
+        }
+        "scrobble" if !state.refuses.load(Ordering::SeqCst) && value("submission") == "true" => {
+            let play = (value("id").to_owned(), value("time").parse().unwrap());
+            state.plays.lock().unwrap().push(play);
             json!({})
         }
         "getPlaylists" => {

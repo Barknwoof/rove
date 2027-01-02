@@ -4,10 +4,11 @@ use rove_db::repo::pending::{self, Pending};
 use rove_db::repo::{marks, sources};
 use rove_db::rusqlite::Connection;
 use rove_db::{DbError, WriteTx};
-use rove_provider::{ErrorKind, Provider, ProviderError};
+use rove_provider::{ErrorKind, PlayReport, Provider, ProviderError};
 use rove_types::{ItemKey, ItemKind, SourceId};
 
 const FAVOURITE: &str = "favourite";
+const PLAY: &str = "play";
 
 /// A change that the source has not been told yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,6 +88,41 @@ pub fn done(tx: &WriteTx<'_>, change: &Change) -> Result<(), DbError> {
     // The source can have been removed meanwhile.
     if sources::get(tx, &change.item.source)?.is_some() {
         pending::done(tx, &change.item.source, &change.pending())?;
+    }
+    Ok(())
+}
+
+fn pending_play(play: &PlayReport) -> Pending {
+    Pending {
+        op: PLAY.to_owned(),
+        // One track cannot start twice at the same time.
+        target: format!("{}:{}", play.started_ms, play.track.remote_id),
+        payload: "null".to_owned(),
+    }
+}
+
+/// Notes a play that the source of its track is to be told.
+pub fn add_play(tx: &WriteTx<'_>, play: &PlayReport) -> Result<(), DbError> {
+    pending::put(tx, &play.track.source, &pending_play(play))
+}
+
+/// The plays that the source has not been told yet, oldest first.
+pub fn plays_waiting(conn: &Connection, source: &SourceId) -> Result<Vec<PlayReport>, DbError> {
+    let all = pending::list(conn, source)?.into_iter();
+    let plays = all.filter(|one| one.op == PLAY).filter_map(|one| {
+        let (started, remote_id) = one.target.split_once(':')?;
+        Some(PlayReport {
+            track: ItemKey::new(source.clone(), ItemKind::Track, remote_id),
+            started_ms: started.parse().ok()?,
+        })
+    });
+    Ok(plays.collect())
+}
+
+/// The source knows the play, or will never take it.
+pub fn play_done(tx: &WriteTx<'_>, play: &PlayReport) -> Result<(), DbError> {
+    if sources::get(tx, &play.track.source)?.is_some() {
+        pending::done(tx, &play.track.source, &pending_play(play))?;
     }
     Ok(())
 }

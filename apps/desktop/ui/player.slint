@@ -30,6 +30,9 @@ export global Player {
     // Whether the device is opened again for a track at another sample rate, instead of resampling the track.
     in property <bool> match-track;
 
+    // Whether servers are told what was played.
+    in property <bool> report-plays;
+
     in property <RepeatMode> repeat;
     in property <bool> shuffled;
 
@@ -64,6 +67,7 @@ export global Player {
     callback add-folder();
     callback choose-device(index: int);
     callback choose-match-track(matched: bool);
+    callback choose-report-plays(report: bool);
     // A row of the list of songs or of albums was chosen.
     callback play-song(row: int);
     callback play-album(row: int);

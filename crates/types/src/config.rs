@@ -78,6 +78,8 @@ pub enum Accent {
 pub struct HistoryConfig {
     /// Record plays on this device. Nothing leaves it.
     pub record_plays: bool,
+    /// Tell a server which of its tracks were played, so that it can count them. Only plays that are recorded.
+    pub report_plays: bool,
 }
 
 impl Default for AppConfig {
@@ -102,7 +104,10 @@ impl Default for PlaybackConfig {
 
 impl Default for HistoryConfig {
     fn default() -> Self {
-        Self { record_plays: true }
+        Self {
+            record_plays: true,
+            report_plays: true,
+        }
     }
 }
 
