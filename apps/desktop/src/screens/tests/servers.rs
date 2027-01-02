@@ -562,6 +562,10 @@ fn an_album_is_downloaded_and_removed_again() {
         catalogue.invoke_changed();
         settle();
     }
+    // The rows may have been read just before the last song was stored. The program is told of that song as well.
+    catalogue.invoke_changed();
+    settle();
+    let _ = catalogue.get_rows().iter().count();
     settle();
     assert!(has_label(&window, "Downloaded. Plays without the server."));
     assert!(!has_label(&window, "Download"), "all of it is there");
