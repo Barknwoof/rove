@@ -8,6 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
+use rove_db::repo::facts;
+use rove_metadata::CoverSize;
 use rove_types::{ArtworkRef, ErrorKind, RoveError, SourceId};
 use tokio::sync::Semaphore;
 
@@ -36,7 +38,7 @@ impl Covers {
         }
     }
 
-    fn file(&self, artwork: &ArtworkRef, max_px: u32) -> PathBuf {
+    pub(crate) fn file(&self, artwork: &ArtworkRef, max_px: u32) -> PathBuf {
         // Ids can hold anything, so they do not become file names. Another hash in another version of Rove only means
         // that the cover is fetched again.
         let mut hasher = DefaultHasher::new();
@@ -75,7 +77,7 @@ impl Covers {
     }
 }
 
-fn keep(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn keep(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -94,6 +96,13 @@ impl Rove {
     ) -> impl Future<Output = Result<Vec<u8>, RoveError>> + Send + 'static {
         let rove = Arc::clone(self);
         self.run_operation(self.new_operation(), move |_| async move {
+            let online = artwork.source.as_str() == facts::COVER_SOURCE;
+            // The archive has only some sizes.
+            let max_px = if online {
+                CoverSize::for_px(max_px).px()
+            } else {
+                max_px
+            };
             let file = rove.covers.file(&artwork, max_px);
             let kept = file.clone();
             let kept = rove
@@ -107,7 +116,11 @@ impl Rove {
             if let Some(bytes) = kept {
                 return Ok(bytes);
             }
-            let bytes = rove.fetch_artwork(&artwork, max_px).await?;
+            let bytes = if online {
+                rove.fetch_online_cover(&artwork, max_px).await?
+            } else {
+                rove.fetch_artwork(&artwork, max_px).await?
+            };
             rove.in_background(move |_| {
                 if let Err(error) = keep(&file, &bytes) {
                     tracing::warn!(%error, "a cover was not kept");

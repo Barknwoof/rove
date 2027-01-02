@@ -33,7 +33,9 @@ impl Rove {
     ) -> Result<(), RoveError> {
         let source = source.clone();
         let now = self.now_ms();
-        self.write_library(move |tx| sync::replace(tx, &source, &items, now))
+        self.write_library(move |tx| sync::replace(tx, &source, &items, now))?;
+        self.look_up_online();
+        Ok(())
     }
 
     /// The time, as the database stores it.

@@ -32,6 +32,7 @@ pub struct AppConfig {
     pub playback: PlaybackConfig,
     pub appearance: AppearanceConfig,
     pub history: HistoryConfig,
+    pub online: OnlineConfig,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,6 +83,21 @@ pub struct HistoryConfig {
     pub report_plays: bool,
 }
 
+/// Which public services may be asked about the music. They get names of albums, artists and songs, nothing about the
+/// user. What was found stays when a service is turned off.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OnlineConfig {
+    /// Nothing is sent before the user agrees to it. The switches below only count with this one.
+    pub enabled: bool,
+    /// First years, types, labels and genres of albums, from MusicBrainz.
+    pub album_info: bool,
+    /// Missing covers, from the Cover Art Archive.
+    pub covers: bool,
+    /// Missing lyrics, from LRCLIB, when they are opened.
+    pub lyrics: bool,
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -89,6 +105,7 @@ impl Default for AppConfig {
             playback: PlaybackConfig::default(),
             appearance: AppearanceConfig::default(),
             history: HistoryConfig::default(),
+            online: OnlineConfig::default(),
         }
     }
 }
@@ -107,6 +124,17 @@ impl Default for HistoryConfig {
         Self {
             record_plays: true,
             report_plays: true,
+        }
+    }
+}
+
+impl Default for OnlineConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            album_info: true,
+            covers: true,
+            lyrics: true,
         }
     }
 }

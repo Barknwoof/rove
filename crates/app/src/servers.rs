@@ -206,6 +206,7 @@ impl Rove {
             drop(turn);
             rove.tell_source(id.clone());
             rove.fetch_downloads(id.clone());
+            rove.look_up_online();
             match &result {
                 Ok(synced) => tracing::info!(
                     source = %id,

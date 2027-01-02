@@ -16,8 +16,8 @@ pub use error::{CoreError, SecretProblem, SourceProblem, StorageProblem};
 pub use events::{CoreEvent, CoreEventListener, OperationOutcome};
 pub use records::{
     Accent, AppConfig, AppearanceConfig, CoreVersion, CredentialCleanup, HistoryConfig, NewSource,
-    PlaybackConfig, SecretPersistence, SecretState, ServerCapability, SourceCheck, SourceInfo,
-    Theme,
+    OnlineConfig, PlaybackConfig, SecretPersistence, SecretState, ServerCapability, SourceCheck,
+    SourceInfo, Theme,
 };
 pub use rows::{
     AlbumOrder, AlbumRow, ArtistRow, Artwork, PageAnswer, PlaylistRow, TrackOrder, TrackRow,

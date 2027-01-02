@@ -55,6 +55,7 @@ Started on 2027-01-02. To try it: `cargo run --release -p rove-desktop`, then Se
 | Showing "now playing" on a server | The server part is done. The app does not use it yet |
 | Opening an album or an artist in the desktop app | Done, tested, also with a real Navidrome |
 | Lyrics from a server: they follow the song, and a click on a line goes there | Done, tested, also with a real Navidrome. They are not kept for offline, and only servers with the `songLyrics` extension are asked. Lyrics in local files and from LRCLIB are not shown yet |
+| `rove-metadata`: album years, types, labels and genres from MusicBrainz, covers from the Cover Art Archive, lyrics from LRCLIB, kept apart from the library (begun ahead of Phase 5, as Bark wished) | The clients, the matching and the storage are done, tested against a small server in the tests. **Not yet tried against the real services**, and not connected to the app |
 | Server queue | Not started |
 | Downloads, offline, stream cache | Started. The core keeps songs, albums and playlists of a server as files (the originals, one at a time), goes on after a break, and plays them without the server. No buttons for it yet. Stream cache and playlist edits made offline: not started |
 
