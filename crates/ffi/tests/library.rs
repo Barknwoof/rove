@@ -111,7 +111,7 @@ fn covers_lyrics_and_favourites_cross() {
     let folder = tempfile::tempdir().unwrap();
     let server = Server::start(&FILES);
     let core = open(&folder);
-    add(&core, &server);
+    let source = add(&core, &server);
     let songs = || {
         tracks(
             &core,
@@ -121,6 +121,7 @@ fn covers_lyrics_and_favourites_cross() {
         )
     };
     let song = songs().remove(0);
+    assert_eq!(song.source_id, source);
 
     let cover = wait(core.artwork(song.artwork.clone().unwrap(), 64));
     assert_eq!(cover.as_deref(), Ok(COVER));

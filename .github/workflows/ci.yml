@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  # Other branches are checked once, by their pull request.
   push:
+    branches: [main]
   pull_request:
 
 permissions:

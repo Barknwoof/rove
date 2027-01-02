@@ -116,6 +116,7 @@ pub struct Artwork {
 pub struct TrackRow {
     pub id: i64,
     pub key: String,
+    pub source_id: String,
     pub title: String,
     pub artist_text: String,
     pub album_id: Option<i64>,
@@ -187,6 +188,7 @@ impl From<rove_app::TrackRow> for TrackRow {
     fn from(row: rove_app::TrackRow) -> Self {
         Self {
             id: row.id,
+            source_id: row.key.source.as_str().to_owned(),
             key: row.key.into(),
             title: row.title,
             artist_text: row.artist_text,
