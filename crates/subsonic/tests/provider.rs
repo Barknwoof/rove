@@ -101,6 +101,7 @@ async fn every_kind_of_server_passes_the_contract() {
         ),
     ];
     for (name, kind) in kinds {
+        let has_lyrics = kind.extensions.contains(&"songLyrics");
         let server = Server::start(kind).await;
         let options = Options {
             canaries: vec![USER.to_owned(), PASSWORD.to_owned(), "127.0.0.1".to_owned()],
@@ -111,7 +112,9 @@ async fn every_kind_of_server_passes_the_contract() {
         let report = tokio::time::timeout(Duration::from_secs(30), checks).await;
         let report = report.expect("no call hangs");
         assert_eq!(report.violations, [], "{name}");
-        assert_eq!(report.skipped, [], "{name}");
+        let skipped: Vec<_> = report.skipped.iter().map(|skipped| skipped.part).collect();
+        let expected: &[&str] = if has_lyrics { &[] } else { &["lyrics"] };
+        assert_eq!(skipped, expected, "{name}");
     }
 }
 
@@ -496,4 +499,40 @@ async fn playlists_of_others_and_smart_ones_cannot_be_changed() {
     assert_eq!((list[1].track_count, &list[1].comment), (Some(1), &None));
     assert_eq!(&*list[1].artwork.as_ref().unwrap().remote_id, "al-al1");
     assert_eq!(list[2].updated_ms, None);
+}
+
+#[tokio::test]
+async fn lyrics_come_in_order_and_at_the_right_time() {
+    let server = Server::start(Kind::open()).await;
+    let provider = server.provider();
+    let lyrics = provider.features().lyrics.unwrap();
+    let song = key(&provider, ItemKind::Track, "so0");
+    let found = lyrics.lyrics(&song).await.unwrap();
+    let lines = |at: usize| {
+        let lines = found[at].lines.iter();
+        lines
+            .map(|line| (line.start_ms, line.text.as_str()))
+            .collect::<Vec<_>>()
+    };
+    // The one without a word is left out.
+    assert_eq!(found.len(), 2);
+    assert_eq!((found[0].synced, &found[0].lang), (true, &None));
+    assert_eq!(
+        lines(0),
+        [(Some(0), "First"), (Some(1900), "Second"), (Some(2900), "")]
+    );
+    // One line without a time leaves none that can be followed.
+    assert_eq!(
+        (found[1].synced, found[1].lang.as_deref()),
+        (false, Some("de"))
+    );
+    assert_eq!(lines(1), [(None, "Erste"), (None, "Zweite")]);
+    let none = key(&provider, ItemKind::Track, "so1");
+    assert_eq!(lyrics.lyrics(&none).await.unwrap(), []);
+
+    let plain = Server::start(Kind::plain()).await;
+    let provider = plain.provider();
+    let lyrics = provider.features().lyrics.unwrap();
+    assert_eq!(lyrics.lyrics(&song).await.unwrap(), []);
+    assert_eq!(plain.count("getLyricsBySongId"), 0);
 }

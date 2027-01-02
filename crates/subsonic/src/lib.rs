@@ -10,6 +10,7 @@ mod catalogue;
 mod client;
 mod cursor;
 mod features;
+mod lyrics;
 mod map;
 mod playlists;
 mod stream;
@@ -101,6 +102,7 @@ impl Provider for SubsonicProvider {
             favourites: Some(self),
             ratings: Some(self),
             playlists: Some(self),
+            lyrics: Some(self),
             play_reports: Some(self),
             ..Features::default()
         }

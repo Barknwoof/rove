@@ -36,6 +36,7 @@ pub(crate) struct Reply {
     pub song: Option<Song>,
     pub playlists: Option<PlaylistList>,
     pub playlist: Option<Playlist>,
+    pub lyrics_list: Option<LyricsList>,
 }
 
 #[derive(Default, Deserialize)]
@@ -256,6 +257,36 @@ pub(crate) struct Playlist {
     /// Only in the answer for one playlist.
     #[serde(deserialize_with = "list")]
     pub entry: Vec<Song>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct LyricsList {
+    #[serde(deserialize_with = "list")]
+    pub structured_lyrics: Vec<StructuredLyrics>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct StructuredLyrics {
+    #[serde(deserialize_with = "text")]
+    pub lang: Option<String>,
+    #[serde(deserialize_with = "flag")]
+    pub synced: bool,
+    /// Milliseconds. Above zero, the lines come sooner.
+    #[serde(deserialize_with = "number")]
+    pub offset: Option<i64>,
+    #[serde(deserialize_with = "list")]
+    pub line: Vec<LyricsLine>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct LyricsLine {
+    #[serde(deserialize_with = "number")]
+    pub start: Option<i64>,
+    #[serde(deserialize_with = "text")]
+    pub value: Option<String>,
 }
 
 #[derive(Default, Deserialize)]

@@ -53,7 +53,9 @@ Started on 2027-01-02. To try it: `cargo run --release -p rove-desktop`, then Se
 | Changing playlists | The server part is done and tested with a real Navidrome. The app does not use it yet |
 | Play counts on a server: half a song or four minutes count, a play waits while the server is away, and it can be turned off | Done, tested, also with a real Navidrome |
 | Showing "now playing" on a server | The server part is done. The app does not use it yet |
-| Lyrics, server queue | Not started |
+| Opening an album or an artist in the desktop app | Done, tested, also with a real Navidrome |
+| Lyrics from a server: they follow the song, and a click on a line goes there | Done, tested, also with a real Navidrome. They are not kept for offline, and only servers with the `songLyrics` extension are asked. Lyrics in local files and from LRCLIB are not shown yet |
+| Server queue | Not started |
 | Downloads, offline, stream cache | Not started |
 
 Known gaps of `rove-subsonic`:

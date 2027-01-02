@@ -1,0 +1,18 @@
+// The lyrics of what is playing. The program fills it (src/screens/lyrics.rs).
+
+export enum LyricsState { loading, ready, missing, failed }
+
+export global Lyrics {
+    in-out property <bool> open;
+    in property <LyricsState> state;
+    // An empty one is a pause.
+    in property <[string]> lines;
+    // Whether the lines have times.
+    in property <bool> timed;
+    // The line that is heard. -1 before the first one.
+    in property <int> current: -1;
+
+    // Goes to the time of a line.
+    callback go-to(line: int);
+    callback try-again();
+}

@@ -3,6 +3,7 @@
 mod appearance;
 mod covers;
 mod library;
+mod lyrics;
 mod pages;
 mod player;
 mod rows;

@@ -21,7 +21,7 @@ use rove_app::{
 use rove_output::DesktopOutput;
 use rove_platform::Paths;
 use rove_types::config::{AppearanceConfig, ConfigError};
-use rove_types::{ArtworkRef, ItemKey, RoveError, SourceId, StorageErrorKind};
+use rove_types::{ArtworkRef, ItemKey, Lyrics, RoveError, SourceId, StorageErrorKind};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 
 use crate::platform::{DesktopPaths, open_secret_store, start_logging};
@@ -361,6 +361,13 @@ impl Core {
         item: ItemKey,
     ) -> impl Future<Output = Result<bool, RoveError>> + 'static {
         self.rove.run_blocking(move |rove| rove.is_favourite(&item))
+    }
+
+    pub fn lyrics(
+        &self,
+        track: ItemKey,
+    ) -> impl Future<Output = Result<Vec<Lyrics>, RoveError>> + 'static {
+        self.rove.lyrics(track)
     }
 
     pub fn remove_source(

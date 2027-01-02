@@ -1,0 +1,149 @@
+import { Tokens } from "../tokens.slint";
+import { Lyrics, LyricsState } from "../lyrics.slint";
+import { Player } from "../player.slint";
+import { ActionButton } from "../components/action-button.slint";
+import { ScrollThumb } from "../components/scroll-thumb.slint";
+import { BodyText, CaptionText, DisplayText } from "../components/text.slint";
+
+// Like `TitleText`, but silent: what is around it has the label. It contains its `Text` because of a fault in Slint that
+// components/text.slint describes.
+component LineText inherits VerticalLayout {
+    in property <string> text;
+    in property <color> color;
+
+    Text {
+        accessible-role: none;
+        text: root.text;
+        color: root.color;
+        wrap: word-wrap;
+        font-size: Tokens.type-title.size;
+        font-weight: Tokens.type-title.weight;
+        letter-spacing: Tokens.type-title.tracking;
+        line-height-factor: Tokens.type-title.line-height / (self.font-metrics.ascent - self.font-metrics.descent);
+    }
+}
+
+component Lines inherits FocusScope {
+    // So that the page below the title shows a little of what was sung.
+    private property <length> above: self.height / 3;
+    private property <string> song: Player.playing-key;
+
+    function scroll-to(value: length) {
+        view.content-y = clamp(value, min(0px, view.height - view.content-height), 0px);
+    }
+
+    changed song => { root.scroll-to(0px); }
+    init => { self.focus(); }
+
+    key-pressed(event) => {
+        if (event.text == Key.UpArrow) {
+            root.scroll-to(view.content-y + Tokens.size-touch-target);
+        } else if (event.text == Key.DownArrow) {
+            root.scroll-to(view.content-y - Tokens.size-touch-target);
+        } else if (event.text == Key.PageUp) {
+            root.scroll-to(view.content-y + view.height);
+        } else if (event.text == Key.PageDown) {
+            root.scroll-to(view.content-y - view.height);
+        } else if (event.text == Key.Home) {
+            root.scroll-to(0px);
+        } else if (event.text == Key.End) {
+            root.scroll-to(-view.content-height);
+        } else if (event.text == Key.Escape) {
+            Lyrics.open = false;
+        } else {
+            return reject;
+        }
+        return accept;
+    }
+
+    view := Flickable {
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+        content-height: lines.preferred-height;
+
+        lines := VerticalLayout {
+            width: parent.width;
+            padding-left: Tokens.spacing-page;
+            padding-right: Tokens.spacing-page;
+            padding-bottom: Tokens.spacing-page;
+            spacing: Tokens.spacing-md;
+            alignment: start;
+
+            for line[index] in Lyrics.lines: row := Rectangle {
+                private property <bool> heard: Lyrics.timed && Lyrics.current == index;
+                changed heard => {
+                    if (row.heard) {
+                        root.scroll-to(root.above - row.y);
+                    }
+                }
+
+                if Lyrics.timed: TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: line;
+                    accessible-action-default => { Lyrics.go-to(index); }
+                    clicked => { Lyrics.go-to(index); }
+                }
+                if !Lyrics.timed: Rectangle {
+                    accessible-role: text;
+                    accessible-label: line;
+                }
+                LineText {
+                    text: line;
+                    color: !Lyrics.timed || row.heard ? Tokens.text-primary : Tokens.text-secondary;
+                }
+            }
+        }
+    }
+    ScrollThumb {
+        x: parent.width - self.width;
+        value <=> view.content-y;
+        content-height: view.content-height;
+        page-height: view.height;
+    }
+}
+
+export component LyricsScreen inherits Rectangle {
+    accessible-role: main;
+    accessible-label: @tr("Lyrics");
+
+    VerticalLayout {
+        VerticalLayout {
+            padding: Tokens.spacing-page;
+            padding-bottom: Tokens.spacing-xl;
+            spacing: Tokens.spacing-sm;
+            HorizontalLayout {
+                alignment: start;
+                ActionButton {
+                    label: @tr("Close lyrics");
+                    activated => { Lyrics.open = false; }
+                }
+            }
+            DisplayText { text: Player.title; }
+            CaptionText { text: Player.artist; }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if Lyrics.state == LyricsState.ready: Lines { width: 100%; height: 100%; }
+            if Lyrics.state != LyricsState.ready: VerticalLayout {
+                padding-left: Tokens.spacing-page;
+                padding-right: Tokens.spacing-page;
+                spacing: Tokens.spacing-md;
+                alignment: start;
+                BodyText {
+                    text: Lyrics.state == LyricsState.loading ? @tr("Asking for the lyrics…")
+                        : Lyrics.state == LyricsState.failed ? @tr("The server did not give the lyrics.")
+                        : @tr("There are no lyrics for this song.");
+                }
+                if Lyrics.state == LyricsState.failed: HorizontalLayout {
+                    alignment: start;
+                    ActionButton {
+                        label: @tr("Try again");
+                        activated => { Lyrics.try-again(); }
+                    }
+                }
+            }
+        }
+    }
+}
