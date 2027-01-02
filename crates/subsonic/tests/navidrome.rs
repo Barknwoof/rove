@@ -73,7 +73,7 @@ async fn a_real_navidrome_keeps_the_contract() {
     // Page by page, in large pages, and from album to album as on a plain Subsonic server.
     let tracks = tracks(&provider, None, 500).await;
     let small = self::tracks(&provider, None, 2).await;
-    let walk = Cursor("1:walk-artists:0:".to_owned());
+    let walk = Cursor("2:walk-artists:0::".to_owned());
     let walk = self::tracks(&provider, Some(walk), 20).await;
     assert!(tracks.len() >= 3);
     assert_eq!(keys(&tracks), keys(&small));
