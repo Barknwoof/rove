@@ -10,7 +10,7 @@ use crate::{DecodeError, Decoder, StreamInfo};
 pub enum Step {
     /// The block holds more of the current track.
     Block,
-    /// The block holds the start of the queued track, which follows the last one directly.
+    /// The queued track follows the last one directly. It is now current, and the block is empty.
     Joined,
     /// The queued track has another rate or channel count. It is now current, and the block is empty.
     NewFormat(StreamInfo),
@@ -65,10 +65,7 @@ impl Sequence {
         if (old.sample_rate_hz, old.channels) != (new.sample_rate_hz, new.channels) {
             return Ok(Step::NewFormat(new));
         }
-        if self.current.next_block(block)? {
-            Ok(Step::Joined)
-        } else {
-            Ok(Step::End)
-        }
+        // Without its first block, so that what goes wrong there is not taken for a fault of the last track.
+        Ok(Step::Joined)
     }
 }

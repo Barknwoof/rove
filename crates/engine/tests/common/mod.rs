@@ -15,6 +15,10 @@ pub struct Device {
     pub lost: bool,
     /// The only rate the device takes, if it is particular.
     pub only_rate: Option<u32>,
+    /// The only channel count the device takes, if it is particular.
+    pub only_channels: Option<u16>,
+    /// What opening the device answers instead.
+    pub fault: Option<OutputError>,
     pub opened: Vec<PcmFormat>,
     pub chosen: Option<String>,
     pub played: Vec<i32>,
@@ -50,9 +54,11 @@ impl OutputBackend for Virtual {
         render: Box<dyn Render>,
     ) -> Result<Box<dyn OutputStream>, OutputError> {
         let mut device = self.0.lock().unwrap();
-        if device
-            .only_rate
-            .is_some_and(|rate| rate != want.sample_rate_hz)
+        if let Some(fault) = device.fault {
+            return Err(fault);
+        }
+        if (device.only_rate).is_some_and(|rate| rate != want.sample_rate_hz)
+            || (device.only_channels).is_some_and(|channels| channels != want.channels)
         {
             return Err(OutputError::Unsupported);
         }

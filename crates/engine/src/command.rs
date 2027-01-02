@@ -56,6 +56,7 @@ pub enum Event {
     },
     /// The device has gone, so playback is paused. Resume opens the default device again.
     DeviceLost,
+    /// The device cannot be used, so playback is paused. Resume tries again.
     OutputFailed(OutputError),
     /// The source of this entry does not answer, so playback is paused there. Resume tries again.
     SourceLost(EntryId, DecodeError),

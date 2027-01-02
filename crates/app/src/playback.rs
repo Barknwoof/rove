@@ -235,6 +235,7 @@ impl Playback {
                             state.problem = Some(PlayProblem::DeviceLost);
                         }
                         Event::OutputFailed(error) => {
+                            state.paused = true;
                             state.problem = Some(PlayProblem::Output(error));
                         }
                         Event::Failed(_, _) => {

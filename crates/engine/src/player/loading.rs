@@ -120,6 +120,12 @@ impl<T: Clone + Send> Player<T> {
 
     /// The prepared track is now the one being decoded.
     pub(super) fn go_on_with(&mut self, id: EntryId) {
+        self.silent += 1;
+        if self.silent > self.queue.len() {
+            // With repeat it would go round for ever without a sound.
+            self.sequence = None;
+            return;
+        }
         self.buffer = self.next_buffer.take();
         self.decoding = Some(id);
         self.mark(id, 0);
@@ -265,8 +271,8 @@ impl<T: Clone + Send> Player<T> {
                     && self.loses_source(error)
                 {
                     self.lose_source(id, loading.position_ms, *error);
-                } else {
-                    self.start_current(id, opened);
+                } else if self.start_current(id, opened) {
+                    self.play_current(0);
                 }
             }
             (Job::Next { .. }, Ok((decoder, _))) => self.found_next(id, decoder, Some(buffer)),
@@ -309,15 +315,7 @@ impl<T: Clone + Send> Player<T> {
         if self.listening.entry().is_some_and(|heard| heard != id) {
             self.listening.end(Ended::AtEnd);
         }
-        self.queue.jump(id);
-        self.stop();
-        self.marks.push_back(Mark {
-            at: 0,
-            entry: id,
-            start_ms: position_ms,
-            announced: true,
-        });
-        self.paused = true;
+        self.hold(id, position_ms);
         self.events.push(Event::SourceLost(id, error));
     }
 }

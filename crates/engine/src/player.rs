@@ -1,21 +1,22 @@
 //! The playback state machine. It moves only when [`Player::handle`] or [`Player::tick`] is called.
 
+mod device;
 mod loading;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
 use rove_audio::{
-    DecodeError, Decoder, EntryId, Granted, MediaSource, OutputBackend, OutputError, OutputStream,
-    PcmFormat, Queue, RateChange, Resampler, Sequence, Step, StreamInfo,
+    DecodeError, Decoder, EntryId, Granted, MediaSource, OutputBackend, OutputError, PcmFormat,
+    Queue, RateChange, Resampler, Sequence, Step, StreamInfo,
 };
 
 use crate::command::{Command, Event};
 use crate::listen::{Ended, Listen, Listening};
 use crate::remote::{Buffer, RemoteSource};
-use crate::ring::Feed;
+use device::{Output, format_of};
 use loading::{Loading, Opened, place};
 
 /// Turns a queue item into the bytes to decode, for example by opening a file.
@@ -41,9 +42,6 @@ where
 /// How many decoded blocks one tick passes on at most: more than the half second the device is given.
 const BLOCKS_PER_TICK: u32 = 128;
 
-/// The longest wait for a device to play what it holds, whatever it says of itself.
-const LONGEST_LATENCY: Duration = Duration::from_secs(1);
-
 /// Where in the ring a track begins.
 struct Mark {
     at: u64,
@@ -51,24 +49,6 @@ struct Mark {
     /// Where in the track this is.
     start_ms: u64,
     announced: bool,
-}
-
-struct Output {
-    stream: Box<dyn OutputStream>,
-    feed: Feed,
-    format: PcmFormat,
-    /// How many of the samples it took are already in the listen they belong to.
-    counted: u64,
-}
-
-impl Output {
-    /// Whether all that was decoded has been heard, not only handed over.
-    fn played_out(&self) -> bool {
-        let latency = self.stream.latency().min(LONGEST_LATENCY).as_micros() as u64;
-        let frames = (latency * u64::from(self.format.sample_rate_hz)).div_ceil(1_000_000);
-        self.feed
-            .played_out(frames * u64::from(self.format.channels))
-    }
 }
 
 pub struct Player<T> {
@@ -107,6 +87,8 @@ pub struct Player<T> {
     rate_change: RateChange,
     paused: bool,
     failures: usize,
+    /// How many tracks in a row were begun without any sound coming out of them.
+    silent: usize,
     events: Vec<Event>,
     listening: Listening<T>,
 }
@@ -138,6 +120,7 @@ impl<T: Clone + Send> Player<T> {
             rate_change: RateChange::default(),
             paused: false,
             failures: 0,
+            silent: 0,
             events: Vec::new(),
             listening: Listening::new(Box::new(SystemTime::now)),
         }
@@ -209,29 +192,6 @@ impl<T: Clone + Send> Player<T> {
             && self.backend.takes(format_of(sequence.current().info()))
         {
             self.reopen();
-        }
-    }
-
-    /// Lets go of the device and, unless paused, opens the one now chosen and goes on where it was.
-    fn reopen(&mut self) {
-        if self.output.is_none() {
-            return;
-        }
-        let position = self.position_ms().unwrap_or(0);
-        let entry = self.queue.current().map(|entry| entry.id);
-        self.stop();
-        if self.paused {
-            // As after a lost device: Resume opens it from here.
-            if let Some(entry) = entry {
-                self.marks.push_back(Mark {
-                    at: 0,
-                    entry,
-                    start_ms: position,
-                    announced: true,
-                });
-            }
-        } else {
-            self.play_current(position);
         }
     }
 
@@ -354,6 +314,7 @@ impl<T: Clone + Send> Player<T> {
         self.postponed = false;
         self.retry_at = None;
         self.starved = false;
+        self.silent = 0;
     }
 
     fn pause(&mut self) {
@@ -365,7 +326,8 @@ impl<T: Clone + Send> Player<T> {
                     self.paused = true;
                     self.events.push(Event::Paused);
                 }
-                Err(error) => self.events.push(Event::OutputFailed(error)),
+                // It is paused all the same, without the device.
+                Err(error) => self.output_failed(error),
             }
         } else if !self.paused && self.loading_current() {
             self.paused = true;
@@ -382,7 +344,7 @@ impl<T: Clone + Send> Player<T> {
         match &mut self.output {
             Some(output) => match output.stream.set_running(true) {
                 Ok(()) => self.events.push(Event::Resumed),
-                Err(error) => self.events.push(Event::OutputFailed(error)),
+                Err(error) => self.output_failed(error),
             },
             None if loading => self.events.push(Event::Resumed),
             // The device was lost. `marks` still says where.
@@ -392,24 +354,6 @@ impl<T: Clone + Send> Player<T> {
                 self.play_current(start_ms);
             }
         }
-    }
-
-    /// Keeps the position in milliseconds in the only mark, so that a resume can go back to it.
-    fn lose_device(&mut self) {
-        self.announce();
-        let position = self.position_ms().unwrap_or(0);
-        let entry = self.queue.current().map(|entry| entry.id);
-        self.stop();
-        if let Some(entry) = entry {
-            self.marks.push_back(Mark {
-                at: 0,
-                entry,
-                start_ms: position,
-                announced: true,
-            });
-        }
-        self.paused = true;
-        self.events.push(Event::DeviceLost);
     }
 
     fn seek(&mut self, position_ms: u64) {
@@ -426,12 +370,20 @@ impl<T: Clone + Send> Player<T> {
         Decoder::open(source)
     }
 
-    /// Drops what is buffered and starts the current entry at a position.
-    fn play_current(&mut self, position_ms: u64) {
+    /// Drops what is buffered and starts the current entry at a position, or else the first after it that plays.
+    fn play_current(&mut self, mut position_ms: u64) {
+        // Not a recursion, because a whole library can be away.
+        while self.try_current(position_ms) {
+            position_ms = 0;
+        }
+    }
+
+    /// Returns `true` if the entry was passed over and the one that is current now is to be tried.
+    fn try_current(&mut self, position_ms: u64) -> bool {
         let Some(id) = self.queue.current().map(|entry| entry.id) else {
             self.stop();
             self.listening.end(Ended::Stopped);
-            return;
+            return false;
         };
         if self.listening.entry() != Some(id) {
             self.listening.end(Ended::Stopped);
@@ -450,7 +402,7 @@ impl<T: Clone + Send> Player<T> {
             output.feed.discard();
         }
         if self.load_current(id, position_ms, same) {
-            return;
+            return false;
         }
         let opened = self.open(id).and_then(|mut decoder| {
             Ok(Opened {
@@ -459,10 +411,11 @@ impl<T: Clone + Send> Player<T> {
                 buffer: None,
             })
         });
-        self.start_current(id, opened);
+        self.start_current(id, opened)
     }
 
-    fn start_current(&mut self, id: EntryId, opened: Result<Opened, DecodeError>) {
+    /// Returns the same as [`try_current`](Self::try_current).
+    fn start_current(&mut self, id: EntryId, opened: Result<Opened, DecodeError>) -> bool {
         match opened {
             Ok(Opened {
                 decoder,
@@ -470,8 +423,8 @@ impl<T: Clone + Send> Player<T> {
                 buffer,
             }) => {
                 let info = decoder.info();
-                if !self.open_output(info) {
-                    return;
+                if let Err(error) = self.open_output(info) {
+                    return self.no_output(id, start_ms, error);
                 }
                 self.sequence = Some(Sequence::new(decoder));
                 self.buffer = buffer;
@@ -482,18 +435,20 @@ impl<T: Clone + Send> Player<T> {
                     self.events.push(Event::Loaded(id));
                 }
                 self.prepare_next();
+                false
             }
             Err(error) => self.pass_over(id, error),
         }
     }
 
-    /// Reports an entry that cannot be played and goes on, unless every entry has failed.
-    fn pass_over(&mut self, id: EntryId, error: DecodeError) {
+    /// Reports an entry that cannot be played and makes the next one current, unless every entry has failed.
+    /// Returns whether there is one to go on with.
+    fn pass_over(&mut self, id: EntryId, error: DecodeError) -> bool {
         if self.loses_source(&error) {
             let heard = self.queue.current().is_some_and(|entry| entry.id == id);
             let position = self.position_ms().filter(|_| heard);
             self.lose_source(id, position.unwrap_or(0), error);
-            return;
+            return false;
         }
         // Decoding runs ahead, so the one being heard can be the track before, of which only the last moment is lost.
         let before = self.listening.entry().is_some_and(|heard| heard != id);
@@ -503,83 +458,12 @@ impl<T: Clone + Send> Player<T> {
         self.failures += 1;
         self.queue.jump(id);
         if self.failures < self.queue.len() && self.queue.skip_forward().is_some() {
-            self.play_current(0);
+            true
         } else {
             self.stop();
             self.events.push(Event::Ended);
+            false
         }
-    }
-
-    /// Opens the device for a track that starts afresh: at the track's own rate if it takes that, and otherwise
-    /// at the device's rate with resampling. Returns `false` after reporting why neither works.
-    fn open_output(&mut self, info: StreamInfo) -> bool {
-        let want = format_of(info);
-        self.resampler = None;
-        if let Some(output) = &mut self.output
-            && output.format == want
-        {
-            // It may be paused from before, when a new track is asked to play.
-            return match output.stream.set_running(!self.paused) {
-                Ok(()) => true,
-                Err(error) => self.output_failed(error),
-            };
-        }
-        self.output = None;
-        let mut opened = self.open_stream(want);
-        if matches!(opened, Err(OutputError::Unsupported))
-            && let Some(rate) = self.backend.preferred_rate()
-            && rate != want.sample_rate_hz
-        {
-            opened = self.open_stream(PcmFormat {
-                sample_rate_hz: rate,
-                ..want
-            });
-        }
-        match opened {
-            Ok(output) => {
-                let rate = output.format.sample_rate_hz;
-                self.output = Some(output);
-                self.convert(want.sample_rate_hz, rate, want.channels)
-            }
-            Err(error) => self.output_failed(error),
-        }
-    }
-
-    fn open_stream(&mut self, format: PcmFormat) -> Result<Output, OutputError> {
-        // Half a second.
-        let capacity = format.sample_rate_hz as usize / 2 * usize::from(format.channels);
-        let (feed, render) = Feed::new(capacity, format.channels, Arc::clone(&self.volume));
-        let mut stream = self.backend.open(format, render)?;
-        stream.set_running(!self.paused)?;
-        Ok(Output {
-            stream,
-            feed,
-            format,
-            counted: 0,
-        })
-    }
-
-    /// Sets up resampling from one rate to the other, or none if they are the same.
-    fn convert(&mut self, from_hz: u32, to_hz: u32, channels: u16) -> bool {
-        self.resampler = None;
-        if from_hz == to_hz {
-            return true;
-        }
-        match Resampler::new(from_hz, to_hz, channels) {
-            Ok(resampler) => {
-                self.resampler = Some(resampler);
-                self.events.push(Event::Resampling { from_hz, to_hz });
-                true
-            }
-            Err(_) => self.output_failed(OutputError::Unsupported),
-        }
-    }
-
-    fn output_failed(&mut self, error: OutputError) -> bool {
-        self.stop();
-        self.listening.end(Ended::Stopped);
-        self.events.push(Event::OutputFailed(error));
-        false
     }
 
     /// Puts what the resampler still holds at the end of `block`.
@@ -587,8 +471,7 @@ impl<T: Clone + Send> Player<T> {
         if let Some(resampler) = self.resampler.take()
             && resampler.finish(&mut self.block).is_err()
         {
-            self.events
-                .push(Event::OutputFailed(OutputError::Unsupported));
+            self.output_failed(OutputError::Unsupported);
         }
     }
 
@@ -596,8 +479,11 @@ impl<T: Clone + Send> Player<T> {
     fn mark(&mut self, entry: EntryId, start_ms: u64) {
         if let Some(output) = &self.output {
             let waiting = (self.block.len() - self.sent) as u64;
+            let at = output.feed.pushed + waiting;
+            // A track without sound is never heard, so it is not reported either.
+            self.marks.pop_back_if(|last| last.at == at);
             self.marks.push_back(Mark {
-                at: output.feed.pushed + waiting,
+                at,
                 entry,
                 start_ms,
                 announced: false,
@@ -679,7 +565,6 @@ impl<T: Clone + Send> Player<T> {
                     if let Some(id) = self.prepared.take() {
                         self.go_on_with(id);
                     }
-                    self.take_decoded();
                 }
                 Ok(Step::NewFormat(info)) => self.change_format(info),
                 Ok(Step::End) => {
@@ -693,8 +578,10 @@ impl<T: Clone + Send> Player<T> {
                     let failed = self.decoding;
                     self.sequence = None;
                     self.resampler = None;
-                    if let Some(id) = failed {
-                        self.pass_over(id, error);
+                    if let Some(id) = failed
+                        && self.pass_over(id, error)
+                    {
+                        self.play_current(0);
                     }
                     return true;
                 }
@@ -705,6 +592,9 @@ impl<T: Clone + Send> Player<T> {
 
     /// Moves a decoded block into `block`, through the resampler if there is one.
     fn take_decoded(&mut self) {
+        if !self.decoded.is_empty() {
+            self.silent = 0;
+        }
         match &mut self.resampler {
             Some(resampler) => {
                 if resampler.push(&self.decoded, &mut self.block).is_err() {
@@ -734,8 +624,9 @@ impl<T: Clone + Send> Player<T> {
         let Some(id) = self.prepared.take() else {
             return;
         };
-        if self.convert(info.sample_rate_hz, format.sample_rate_hz, format.channels) {
-            self.go_on_with(id);
+        match self.convert(info.sample_rate_hz, format.sample_rate_hz, format.channels) {
+            Ok(()) => self.go_on_with(id),
+            Err(error) => self.go_on_without(id, error),
         }
     }
 
@@ -759,21 +650,15 @@ impl<T: Clone + Send> Player<T> {
         self.listening.end(Ended::AtEnd);
         if let Some(info) = self.switching.take() {
             self.marks.clear();
-            if let Some(id) = self.prepared.take()
-                && self.open_output(info)
-            {
-                self.go_on_with(id);
+            if let Some(id) = self.prepared.take() {
+                match self.open_output(info) {
+                    Ok(()) => self.go_on_with(id),
+                    Err(error) => self.go_on_without(id, error),
+                }
             }
         } else {
             self.stop();
             self.events.push(Event::Ended);
         }
-    }
-}
-
-fn format_of(info: StreamInfo) -> PcmFormat {
-    PcmFormat {
-        sample_rate_hz: info.sample_rate_hz,
-        channels: info.channels,
     }
 }
