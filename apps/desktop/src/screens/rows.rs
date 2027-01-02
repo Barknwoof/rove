@@ -212,6 +212,8 @@ fn row_data(rows: ViewRows) -> Vec<Row> {
         ViewRows::Albums(rows) => rows.into_iter().map(album).collect(),
         ViewRows::Artists(rows) => rows.into_iter().map(artist).collect(),
         ViewRows::Playlists(rows) => rows.into_iter().map(playlist).collect(),
+        // They have a screen of their own.
+        ViewRows::Mixes(_) => Vec::new(),
     }
 }
 

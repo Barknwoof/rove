@@ -13,6 +13,7 @@ use rove_db::repo::browse::{
 use rove_db::repo::playlists::{self, PlaylistRow};
 use rove_db::repo::revision::{self, Revisions};
 use rove_db::{DbError, rusqlite::Connection};
+use rove_intel::mixes::{self, MixRow};
 use rove_types::RoveError;
 
 use crate::lock;
@@ -38,6 +39,8 @@ pub enum ViewKind {
     Playlists,
     /// What is in a playlist, in its order, by its [`PlaylistRow::id`].
     PlaylistTracks(i64),
+    /// The playlists that Rove makes, in the order to show them. [`PlaylistTracks`](Self::PlaylistTracks) opens one.
+    Mixes,
 }
 
 /// A view as it was when it was opened.
@@ -72,6 +75,7 @@ pub enum ViewRows {
     Albums(Vec<AlbumRow>),
     Artists(Vec<ArtistRow>),
     Playlists(Vec<PlaylistRow>),
+    Mixes(Vec<MixRow>),
 }
 
 impl ViewKind {
@@ -85,6 +89,8 @@ impl ViewKind {
                 (revisions.albums.max(revisions.artists)).max(revisions.tracks)
             }
             Self::Playlists => revisions.playlists.max(revisions.tracks),
+            // A mix shows covers of albums.
+            Self::Mixes => (revisions.playlists.max(revisions.tracks)).max(revisions.albums),
             Self::PlaylistTracks(_) => {
                 (revisions.playlists.max(revisions.tracks)).max(revisions.albums)
             }
@@ -115,6 +121,7 @@ impl ViewKind {
             Self::Tracks(order) => pack(browse::tracks(conn, order, page)?, ViewRows::Tracks),
             Self::Albums(order) => pack(browse::albums(conn, order, page)?, ViewRows::Albums),
             Self::Artists => pack(browse::artists(conn, page)?, ViewRows::Artists),
+            Self::Mixes => pack(cut(mixes::list(conn)?, page), ViewRows::Mixes),
             Self::Playlists => pack(playlists::list(conn, page)?, ViewRows::Playlists),
             Self::PlaylistTracks(id) => pack(playlists::tracks(conn, id, page)?, ViewRows::Tracks),
         })

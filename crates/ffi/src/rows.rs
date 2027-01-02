@@ -40,6 +40,8 @@ pub enum ViewKind {
     PlaylistTracks {
         id: i64,
     },
+    /// The playlists that Rove makes, in the order to show them. `PlaylistTracks` opens one.
+    Mixes,
 }
 
 impl From<ViewKind> for rove_app::ViewKind {
@@ -60,6 +62,7 @@ impl From<ViewKind> for rove_app::ViewKind {
             ViewKind::ArtistAlbums { id } => Self::ArtistAlbums(id),
             ViewKind::Playlists => Self::Playlists,
             ViewKind::PlaylistTracks { id } => Self::PlaylistTracks(id),
+            ViewKind::Mixes => Self::Mixes,
         }
     }
 }
@@ -101,6 +104,7 @@ pub enum ViewRows {
     Albums { rows: Vec<AlbumRow> },
     Artists { rows: Vec<ArtistRow> },
     Playlists { rows: Vec<PlaylistRow> },
+    Mixes { rows: Vec<MixRow> },
 }
 
 /// Which image to ask a source for.
@@ -172,6 +176,68 @@ pub struct PlaylistRow {
     /// False when this account may not change it.
     pub editable: bool,
     pub artwork: Option<Artwork>,
+}
+
+/// What a mix is. The client has the words for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum MixKind {
+    /// What the listener likes, with unheard songs near it.
+    ForYou,
+    /// Heard to the end most often in the last 30 days.
+    OnRepeat,
+    /// Unheard songs near what the listener likes.
+    Discovery,
+    RecentlyAdded,
+    /// Liked once, and not heard for half a year.
+    ForgottenFavourites,
+    MostPlayed,
+    UnfinishedAlbums,
+    /// Whole albums, drawn by lot.
+    RandomAlbums,
+    /// Songs of the artist in `subject`, and others like them.
+    Artist,
+    /// The genre is in `subject`.
+    Genre,
+    Decade {
+        first_year: i32,
+    },
+}
+
+/// A playlist that Rove makes. Nobody can change it.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MixRow {
+    /// Works wherever the id of a playlist does for reading and playing.
+    pub id: i64,
+    pub kind: MixKind,
+    /// The name of the artist or genre it is about. Empty for other kinds.
+    pub subject: String,
+    pub track_count: u32,
+    /// Up to four different covers.
+    pub artwork: Vec<Artwork>,
+}
+
+impl From<rove_app::MixRow> for MixRow {
+    fn from(row: rove_app::MixRow) -> Self {
+        Self {
+            id: row.id,
+            kind: match row.kind {
+                rove_app::MixKind::ForYou => MixKind::ForYou,
+                rove_app::MixKind::OnRepeat => MixKind::OnRepeat,
+                rove_app::MixKind::Discovery => MixKind::Discovery,
+                rove_app::MixKind::RecentlyAdded => MixKind::RecentlyAdded,
+                rove_app::MixKind::ForgottenFavourites => MixKind::ForgottenFavourites,
+                rove_app::MixKind::MostPlayed => MixKind::MostPlayed,
+                rove_app::MixKind::UnfinishedAlbums => MixKind::UnfinishedAlbums,
+                rove_app::MixKind::RandomAlbums => MixKind::RandomAlbums,
+                rove_app::MixKind::Artist(_) => MixKind::Artist,
+                rove_app::MixKind::Genre(_) => MixKind::Genre,
+                rove_app::MixKind::Decade(first_year) => MixKind::Decade { first_year },
+            },
+            subject: row.subject,
+            track_count: row.track_count,
+            artwork: convert(row.artwork),
+        }
+    }
 }
 
 impl From<ArtworkRef> for Artwork {
@@ -273,6 +339,9 @@ impl From<rove_app::PageAnswer> for PageAnswer {
                     rows: convert(rows),
                 },
                 rove_app::ViewRows::Playlists(rows) => ViewRows::Playlists {
+                    rows: convert(rows),
+                },
+                rove_app::ViewRows::Mixes(rows) => ViewRows::Mixes {
                     rows: convert(rows),
                 },
                 rove_app::ViewRows::Artists(rows) => ViewRows::Artists {

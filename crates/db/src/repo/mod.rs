@@ -8,6 +8,7 @@ pub mod browse;
 pub mod catalogue;
 pub mod identity;
 pub mod marks;
+pub mod mixes;
 pub mod pending;
 pub mod playlists;
 pub mod plays;

@@ -97,6 +97,7 @@ class PageBench(private val directory: String) {
             is ViewRows.Albums -> rows.size
             is ViewRows.Artists -> rows.size
             is ViewRows.Playlists -> rows.size
+            is ViewRows.Mixes -> rows.size
         }
 
     private inline fun time(work: () -> Unit): Long {

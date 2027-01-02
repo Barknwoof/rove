@@ -62,6 +62,9 @@ impl Rove {
             };
             Ok((result, change))
         })?;
+        if change.tracks || change.albums || change.artists {
+            self.mixes_changed.notify_one();
+        }
         self.events.send(Event::Library(change));
         Ok(result)
     }

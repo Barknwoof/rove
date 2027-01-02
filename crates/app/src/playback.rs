@@ -669,6 +669,7 @@ impl Rove {
             recorder::record(tx, play)?;
             report.map_or(Ok(()), |play| pending::add_play(tx, &play))
         })?;
+        self.mixes_changed.notify_one();
         if let Some(source) = source {
             self.tell_source(source);
         }

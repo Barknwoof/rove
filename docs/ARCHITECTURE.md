@@ -399,19 +399,21 @@ pub enum Op { Is, IsNot, Contains, StartsWith, LessThan, MoreThan, Between, InLa
 pub enum Value { Text(String), Number(f64), Range(f64, f64), Flag(bool), Ids(Vec<i64>) }
 pub enum Order { Field(Field, Direction), Random { reseed_days: u32 }, Balanced { max_per_artist: u32 } }
 pub enum Direction { Up, Down } pub enum Limit { Items(u32), Minutes(u32) }
-/// Every generated pick carries at least one. Clients turn it into words.
+/// Every generated pick carries one. Clients turn it into words.
 pub enum Reason {
-    PlayedButQuiet { plays: u32, days_silent: u32 }, FromDecade(u16), UnfinishedAlbum { done: u32, of: u32 },
-    SharesArtist(i64), SharesGenre(i64), HeardTogether { sessions: u32 }, NeighbourOf { origin: String, seed: i64 }, NeverPlayed,
+    Played { times: u32 }, Favourite, PlayedButQuiet { plays: u32, days_silent: u32 }, FromDecade(i32),
+    UnfinishedAlbum { done: u32, of: u32 }, SharesArtist(String), SharesGenre(String), // names
+    HeardTogether { sessions: u32 }, Added { days_ago: u32 }, ByLot,
 }
 ```
 
 - **Rules** compile to parameterised SQL only; user text is never spliced in. Limits: 5 levels, 100 nodes. An album target matches albums and then expands to their tracks in order. Fields with no data on a source are shown as unavailable instead of silently matching nothing.
 - **Self-updating.** Each rule stores a bit set of what it reads (history, favourites, catalogue, playlists, time). A commit marks matching rules dirty; a debounced job re-evaluates them off the playback path. Rules that depend on time are also due at the next local midnight. Random order keeps its seed until its period ends, so a list does not reshuffle while it is being used.
+- **Mixes.** `rove_intel::mixes` makes all generated playlists from one read of the library: for you, on repeat, discovery, recently added, forgotten favourites, most played, unfinished albums, random albums, and mixes per artist, genre and decade. They are `playlist` rows of kind `generated` without a source. They are made again a few seconds after the catalogue, a mark or the history changes, and on a new day; nothing happens if the revisions, the last play and the day are the same. Lots depend on the mix, the day and the song, so on one day a mix moves only where something changed. At 100,000 tracks and 500,000 plays this takes about 0.5 s on a cloud machine (`cargo run --release -p rove-intel --example mix_times -- 100000 500000`).
 - **Album completion.** Eligible tracks last 30 s or more. An album counts if it has at least three. *Completed* means every eligible track has a completed play attributed to that album identity. *In one sitting* means that within one session, where a session ends after 30 idle minutes. *Never completed* means started, below 100%, and not played in the last 14 days. If `track_total` exceeds the tracks held, the album is labelled as incomplete in the library and not blamed on the listener.
-- **Forgotten tracks.** At least three completed plays, or starred, or rated 4 or more; no play for 180 days; last listen was not a skip. Ranked by past taste, which decays with a 30-day half-life and is stored with its timestamp.
-- **Decades.** Uses `original_year` before `year`, so remasters land in the right decade. A mix needs 25 tracks, blends known and unheard, and allows two tracks per artist.
-- **Similar and radio.** Score = weighted sum of shared credited artists, genre overlap weighted by rarity, year distance, tracks heard in the same session, and shared manual playlists. Server similarity, `sonicSimilarity` or ListenBrainz results are stored as `similar_edge` rows with their own signal name by other crates, so `rove-intel` treats them as optional input. Weights are fixed and documented in v1, not learned.
+- **Forgotten tracks.** At least three completed plays, or starred, or rated 4 or more; no play for 180 days; last listen was not a skip. A favourite that Rove never saw played counts if it was marked 180 days ago. Ranked by past taste, which decays with a 30-day half-life and is stored with its timestamp.
+- **Decades.** Uses `original_year` before `year`, so remasters land in the right decade. A mix needs 25 tracks, blends known and unheard, and allows two tracks per artist while there are enough artists.
+- **Similar and radio.** Score = weighted sum of shared credited artists, genre overlap weighted by rarity, year distance, and tracks heard in the same session. Shared manual playlists are not used yet. Server similarity, `sonicSimilarity` or ListenBrainz results are stored as `similar_edge` rows with their own signal name by other crates, so `rove-intel` treats them as optional input. Weights are fixed and documented in v1, not learned.
 - **Genres and categories.** Genre names are normalised (case, separators, known aliases) into one table. Artists and albums take their categories from their tracks, weighted by count, plus MusicBrainz genres when enabled. Each user can rename or merge genres locally.
 - **Mood.** Moods come from file tags and from servers that send them, stored with their origin, and can be used in rules. Rove does not guess moods from audio in v1: neither reference does it for recommendations, and a poor guess is worse than none. An audio model would need its own decision record.
 - **Discovery** in v1 means unheard music in the user's own library near what they like. It does not promise music they do not own.

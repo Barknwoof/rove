@@ -4796,6 +4796,8 @@ version = "0.1.0"
 dependencies = [
  "rove-db",
  "rove-types",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 
