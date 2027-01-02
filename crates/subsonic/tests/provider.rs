@@ -9,7 +9,7 @@ use std::time::Duration;
 use common::{API_KEY, Kind, PASSWORD, Server, USER, file, password, provider};
 use rove_provider::{
     ByteStream, Cursor, ErrorKind, PlayReport, PlayState, Playback, PlayingNow, Provider,
-    ProviderError, Quality, SearchHits, SearchLimits, StreamRequest, StreamStart,
+    ProviderError, Quality, ScanKind, SearchHits, SearchLimits, StreamRequest, StreamStart,
 };
 use rove_subsonic::{Login, SubsonicProvider};
 use rove_testkit::contract::{self, Options};
@@ -18,6 +18,8 @@ use rove_types::{CreditRole, Item, ItemKey, ItemKind, Secret};
 fn key(provider: &SubsonicProvider, kind: ItemKind, id: &str) -> ItemKey {
     ItemKey::new(provider.descriptor().source.clone(), kind, id)
 }
+
+const FIRST_SCAN: &str = "2027-01-02T09:11:06.450460453+05:30";
 
 /// A whole scan, in batches of `limit`.
 async fn scan(provider: &SubsonicProvider, limit: u32) -> Result<Vec<Item>, ProviderError> {
@@ -146,7 +148,7 @@ async fn a_library_without_news_is_not_read_again() {
             after = Some(batch.next);
         }
     }
-    let last_scan = Arc::new(Mutex::new("2027-01-02T09:11:06.450460453+05:30"));
+    let last_scan = Arc::new(Mutex::new(FIRST_SCAN));
     let server = Server::start(Kind {
         last_scan: Some(last_scan.clone()),
         ..Kind::open()
@@ -169,6 +171,35 @@ async fn a_library_without_news_is_not_read_again() {
     assert_eq!(again, all);
     *last_scan.lock().unwrap() = "2027-01-02T10:00:00Z";
     assert_eq!(run(&provider, Some(end)).await.0, all);
+}
+
+#[tokio::test]
+async fn a_scan_during_which_the_library_changed_removes_nothing() {
+    for (during, after, last) in [
+        (FIRST_SCAN, FIRST_SCAN, ScanKind::Full),
+        (FIRST_SCAN, "2027-01-02T10:00:00Z", ScanKind::Incremental),
+        (FIRST_SCAN, "now", ScanKind::Incremental),
+        ("now", "2027-01-02T10:00:00Z", ScanKind::Incremental),
+    ] {
+        let last_scan = Arc::new(Mutex::new(during));
+        let server = Server::start(Kind {
+            last_scan: Some(last_scan.clone()),
+            ..Kind::open()
+        })
+        .await;
+        let provider = server.provider();
+        let mut batch = provider.catalogue().changes(None, 4).await.unwrap();
+        *last_scan.lock().unwrap() = after;
+        while batch.more {
+            assert_eq!(batch.scan, ScanKind::Full);
+            let next = provider.catalogue().changes(Some(batch.next), 4).await;
+            batch = next.unwrap();
+        }
+        assert_eq!(batch.scan, last, "{during} {after}");
+        // The next run reads everything again if something changed.
+        let next = provider.catalogue().changes(Some(batch.next), 4).await;
+        assert_eq!(next.unwrap().items.is_empty(), last == ScanKind::Full);
+    }
 }
 
 #[tokio::test]

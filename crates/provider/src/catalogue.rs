@@ -21,7 +21,8 @@ pub enum ScanKind {
 /// One step of a change run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChangeBatch {
-    /// The same for every batch of one run.
+    /// The same for every batch of one run. Only the last one of a full run may be incremental: the source changed
+    /// meanwhile, so the run can have missed items and nothing counts as gone.
     pub scan: ScanKind,
     /// New or changed items. Across the run, an artist comes before the albums and tracks that
     /// name it, and an album before its tracks.

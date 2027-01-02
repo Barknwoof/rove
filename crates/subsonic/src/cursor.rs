@@ -38,6 +38,11 @@ pub(crate) struct Mark {
 }
 
 impl Mark {
+    /// What is the same as long as the server finds nothing new.
+    pub(crate) fn library(&self) -> (i64, i64) {
+        (self.scanned_ms, self.count)
+    }
+
     fn parse(text: &str) -> Option<Self> {
         let mut parts = text.split(',').map(|part| part.parse().ok());
         let mark = Self {
