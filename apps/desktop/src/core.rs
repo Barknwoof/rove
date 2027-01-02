@@ -437,6 +437,19 @@ impl Core {
             .run_blocking(move |_| playback.store_rate_change())
     }
 
+    /// Whether servers are told what was played.
+    pub fn report_plays(&self) -> bool {
+        self.rove.config().history.report_plays
+    }
+
+    pub fn set_report_plays(
+        &self,
+        report: bool,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove
+            .run_blocking(move |rove| rove.set_report_plays(report))
+    }
+
     pub fn repeat(&self) -> Repeat {
         self.playback.repeat()
     }

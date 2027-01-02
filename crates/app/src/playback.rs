@@ -19,6 +19,8 @@ use rove_db::repo::queue::{self, Place, QueueEntry};
 use rove_db::repo::{playlists, settings};
 use rove_engine::{Command, Ended, Engine, Event, Listen, Open, RemoteSource};
 use rove_intel::recorder;
+use rove_library::pending;
+use rove_provider::PlayReport;
 use rove_types::{ArtworkRef, ItemKey, ItemKind, RoveError, SourceId};
 
 use crate::session::Rove;
@@ -629,8 +631,9 @@ impl PlayItem {
 
 impl Rove {
     /// Puts a track that was heard into the history, unless the listener has turned that off.
-    fn record_play(&self, listen: Listen<PlayItem>) -> Result<(), RoveError> {
-        if !self.config().history.record_plays {
+    fn record_play(self: &Arc<Self>, listen: Listen<PlayItem>) -> Result<(), RoveError> {
+        let history = self.config().history;
+        if !history.record_plays {
             return Ok(());
         }
         let item = listen.item;
@@ -654,7 +657,21 @@ impl Rove {
             },
             context: item.context.as_deref().map(str::to_owned),
         };
-        self.db.write(move |tx| recorder::record(tx, play))?;
+        let counts = recorder::counts_elsewhere(play.heard_ms, play.duration_ms);
+        let key = play.key.clone();
+        let report = key.filter(|_| counts && history.report_plays && item.file.is_none());
+        let report = report.map(|track| PlayReport {
+            track,
+            started_ms: play.started_ms,
+        });
+        let source = report.as_ref().map(|play| play.track.source.clone());
+        self.db.write(move |tx| {
+            recorder::record(tx, play)?;
+            report.map_or(Ok(()), |play| pending::add_play(tx, &play))
+        })?;
+        if let Some(source) = source {
+            self.tell_source(source);
+        }
         Ok(())
     }
 

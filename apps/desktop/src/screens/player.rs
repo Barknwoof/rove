@@ -77,6 +77,7 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, covers: &Rc<Covers>, spawn:
     player.set_volume(core.volume());
     devices(window, core, spawn);
     rate_change(window, core, spawn);
+    reports(window, core, spawn);
     order(window, core, spawn);
     rescan(window, core, spawn);
 
@@ -223,6 +224,25 @@ fn rate_change(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
         spawn(Box::pin(async move {
             if let Err(error) = stored.await {
                 tracing::error!(%error, "what to do when the sample rate changes was not stored");
+            }
+        }));
+    });
+}
+
+/// Connects the choice whether servers hear what was played.
+fn reports(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
+    let player = window.global::<Player>();
+    player.set_report_plays(core.report_plays());
+    let weak = window.as_weak();
+    let shared = Rc::clone(core);
+    player.on_choose_report_plays(move |report| {
+        if let Some(window) = weak.upgrade() {
+            window.global::<Player>().set_report_plays(report);
+        }
+        let stored = shared.set_report_plays(report);
+        spawn(Box::pin(async move {
+            if let Err(error) = stored.await {
+                tracing::error!(%error, "whether servers hear of plays was not stored");
             }
         }));
     });

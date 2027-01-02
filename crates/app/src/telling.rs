@@ -1,4 +1,4 @@
-//! Favourites: stored here at once, and told to the item's source when that can be reached.
+//! What a source is told: favourites, which are stored here at once, and plays. Both wait until it can be reached.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use rove_db::repo::{marks, sources};
 use rove_library::pending::{self, Change};
+use rove_provider::{PlayReport, Provider};
 use rove_types::{ErrorKind, ItemKey, RoveError, SourceId};
 
 use crate::lock;
@@ -65,6 +66,11 @@ impl Rove {
         })
     }
 
+    /// Whether servers are told what was played. Plays that wait already are still told.
+    pub fn set_report_plays(&self, report: bool) -> Result<(), RoveError> {
+        self.update_config(|config| config.history.report_plays = report)
+    }
+
     /// Tells a source what it has not been told, and goes on trying while it is away. Does not block.
     pub(crate) fn tell_source(self: &Arc<Self>, id: SourceId) {
         // Whoever is at it already looks again before the end.
@@ -99,10 +105,17 @@ impl Rove {
         );
     }
 
-    async fn untold(self: &Arc<Self>, id: &SourceId) -> Result<Vec<Change>, RoveError> {
+    async fn untold(self: &Arc<Self>, id: &SourceId) -> Result<Untold, RoveError> {
         let id = id.clone();
-        self.in_background(move |rove| Ok(rove.db.read(|conn| pending::waiting(conn, &id))?))
-            .await
+        self.in_background(move |rove| {
+            Ok(rove.db.read(|conn| {
+                Ok(Untold {
+                    changes: pending::waiting(conn, &id)?,
+                    plays: pending::plays_waiting(conn, &id)?,
+                })
+            })?)
+        })
+        .await
     }
 
     async fn tell_once(self: &Arc<Self>, id: &SourceId) -> Result<Told, RoveError> {
@@ -112,15 +125,11 @@ impl Rove {
             return Ok(Told::Everything);
         }
         let provider = self.provider_of(id).await?;
-        for change in waiting {
+        for change in waiting.changes {
             if let Err(error) = pending::deliver(&*provider, &change).await {
                 tracing::warn!(source = %id, %error, "a source did not take a favourite");
-                match error.kind {
-                    // It will never take this one. The next full reading shows what it has instead.
-                    ErrorKind::NotFound | ErrorKind::Unsupported | ErrorKind::NotPermitted => {}
-                    // Asking again could lock the account. The next start or reading tries again.
-                    ErrorKind::AuthRejected | ErrorKind::AuthLockedOut => return Ok(Told::GivenUp),
-                    _ => return Ok(Told::Later),
+                if let Some(told) = told(error.kind) {
+                    return Ok(told);
                 }
             }
             self.in_background(move |rove| {
@@ -128,7 +137,69 @@ impl Rove {
             })
             .await?;
         }
+        if !waiting.plays.is_empty() {
+            return self.tell_plays(id, &*provider, waiting.plays).await;
+        }
         Ok(Told::Everything)
+    }
+
+    /// A play that is told twice counts twice. So the server is greeted first, and an unclear answer after that is
+    /// taken for a yes.
+    async fn tell_plays(
+        self: &Arc<Self>,
+        id: &SourceId,
+        provider: &dyn Provider,
+        plays: Vec<PlayReport>,
+    ) -> Result<Told, RoveError> {
+        if let Err(error) = provider.probe().await {
+            tracing::warn!(source = %id, %error, "a source was not told what was played");
+            return Ok(told(error.kind).unwrap_or(Told::GivenUp));
+        }
+        for play in plays {
+            let answer = match provider.features().play_reports {
+                Some(reports) => reports.submit(std::slice::from_ref(&play)).await,
+                None => Err(ErrorKind::Unsupported.into()),
+            };
+            if let Err(error) = answer {
+                tracing::warn!(source = %id, %error, "a source did not take a play");
+                match error.kind {
+                    ErrorKind::Timeout | ErrorKind::BadResponse => {}
+                    kind => {
+                        if let Some(told) = told(kind) {
+                            return Ok(told);
+                        }
+                    }
+                }
+            }
+            self.in_background(move |rove| {
+                Ok(rove.db.write(move |tx| pending::play_done(tx, &play))?)
+            })
+            .await?;
+        }
+        Ok(Told::Everything)
+    }
+}
+
+/// What a source has not been told yet.
+struct Untold {
+    changes: Vec<Change>,
+    plays: Vec<PlayReport>,
+}
+
+impl Untold {
+    fn is_empty(&self) -> bool {
+        self.changes.is_empty() && self.plays.is_empty()
+    }
+}
+
+/// How it goes on after an error. `None` leaves out the one thing that was told.
+fn told(error: ErrorKind) -> Option<Told> {
+    match error {
+        // It will never take this one. The next full reading shows what it has instead.
+        ErrorKind::NotFound | ErrorKind::Unsupported | ErrorKind::NotPermitted => None,
+        // Asking again could lock the account. The next start or reading tries again.
+        ErrorKind::AuthRejected | ErrorKind::AuthLockedOut => Some(Told::GivenUp),
+        _ => Some(Told::Later),
     }
 }
 

@@ -57,6 +57,8 @@ pub enum Accent {
 pub struct HistoryConfig {
     /// Record plays on this device. Nothing leaves it.
     pub record_plays: bool,
+    /// Tell a server which of its tracks were played. Only plays that are recorded.
+    pub report_plays: bool,
 }
 
 // Both directions name every field, so a new setting does not compile until it is handled here.
@@ -70,7 +72,11 @@ impl From<config::AppConfig> for AppConfig {
                     restore_queue,
                 },
             appearance: config::AppearanceConfig { theme, accent },
-            history: config::HistoryConfig { record_plays },
+            history:
+                config::HistoryConfig {
+                    record_plays,
+                    report_plays,
+                },
         } = from;
         Self {
             version,
@@ -94,7 +100,10 @@ impl From<config::AppConfig> for AppConfig {
                     config::Accent::Ink => Accent::Ink,
                 },
             },
-            history: HistoryConfig { record_plays },
+            history: HistoryConfig {
+                record_plays,
+                report_plays,
+            },
         }
     }
 }
@@ -125,6 +134,7 @@ impl From<AppConfig> for config::AppConfig {
             },
             history: config::HistoryConfig {
                 record_plays: from.history.record_plays,
+                report_plays: from.history.report_plays,
             },
         }
     }

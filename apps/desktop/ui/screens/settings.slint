@@ -118,4 +118,25 @@ export component SettingsScreen inherits Page {
             }
         }
     }
+
+    VerticalLayout {
+        spacing: Tokens.spacing-md;
+        HeadingText { text: @tr("Play counts on your servers"); }
+        ChoiceGroup {
+            label: @tr("Play counts on your servers");
+            choices: [{ label: @tr("Update") }, { label: @tr("Leave alone") }];
+            current: Player.report-plays ? 0 : 1;
+            chosen(index) => { Player.choose-report-plays(index == 0); }
+            item-focused(top, height) => { root.reveal(top, height); }
+        }
+        HorizontalLayout {
+            alignment: start;
+            BodyText {
+                max-width: Tokens.size-reading;
+                text: Player.report-plays
+                    ? @tr("When you have heard half of a song, or four minutes, its server counts it as played.")
+                    : @tr("Your servers do not hear from Rove which songs you played.");
+            }
+        }
+    }
 }

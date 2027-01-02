@@ -68,6 +68,13 @@ pub fn outcome(heard_ms: u64, duration_ms: u64, ended: Ended) -> Outcome {
     }
 }
 
+/// Whether services that count plays should hear of a listen: of more than 30 seconds, half or four minutes were heard.
+pub const fn counts_elsewhere(heard_ms: u64, duration_ms: u64) -> bool {
+    let long_enough = duration_ms == 0 || duration_ms > 30_000;
+    let half = duration_ms > 0 && heard_ms >= duration_ms.div_ceil(2);
+    long_enough && (half || heard_ms >= 240_000)
+}
+
 /// Stores a listen as a play on this device. Returns false, and stores nothing, if nothing was heard.
 pub fn record(tx: &WriteTx<'_>, listen: Listen) -> Result<bool, DbError> {
     if listen.heard_ms == 0 {
@@ -128,6 +135,22 @@ mod tests {
             (400_000, Ended::Stopped, Outcome::Completed),
         ] {
             assert_eq!(outcome(heard, LONG, ended), expected, "{heard} {ended:?}");
+        }
+    }
+
+    #[test]
+    fn elsewhere_half_a_track_or_four_minutes_count() {
+        for (heard, duration, expected) in [
+            (100_000, LONG, true),
+            (99_999, LONG, false),
+            (240_000, 900_000, true),
+            (239_999, 900_000, false),
+            (30_000, 30_000, false),
+            (15_501, 30_001, true),
+            (240_000, 0, true),
+            (100_000, 0, false),
+        ] {
+            assert_eq!(counts_elsewhere(heard, duration), expected, "{heard}");
         }
     }
 

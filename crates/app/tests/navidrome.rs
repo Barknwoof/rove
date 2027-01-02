@@ -49,6 +49,8 @@ fn play_to(playback: &Playback, speaker: &Speaker, position_ms: u64) -> Duration
 fn a_real_server_is_read_and_played() {
     let bench = Bench::new();
     let rove = bench.open();
+    // It can be someone's own library.
+    rove.set_report_plays(false).unwrap();
     let start = Instant::now();
     let id = wait(rove.add_server(rove.new_operation(), server())).unwrap();
     println!("signed in after {:?}", start.elapsed());
