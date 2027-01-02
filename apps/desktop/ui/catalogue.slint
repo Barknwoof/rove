@@ -18,8 +18,14 @@ export global Catalogue {
     callback show(section: Section);
     // The library changed behind the screen.
     callback changed();
+    // The track with this `key` is to be a favourite, or not.
+    callback set-favourite(key: string, favourite: bool);
+
+    public pure function lists-songs(section: Section) -> bool {
+        return section == Section.songs || section == Section.favourites || section == Section.recently-added;
+    }
 
     public pure function has-list(section: Section) -> bool {
-        return section == Section.songs || section == Section.albums || section == Section.artists;
+        return section == Section.albums || section == Section.artists || root.lists-songs(section);
     }
 }

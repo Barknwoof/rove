@@ -14,6 +14,7 @@ use tokio::task::{JoinError, JoinHandle};
 
 use crate::credentials::error_kind;
 use crate::events::{Event, EventListener, Events, OperationOutcome};
+use crate::favourites::Turns;
 use crate::gate::Gate;
 use crate::operations::{Cancellation, OpId, Operations, Running};
 use crate::providers::ProviderRegistry;
@@ -76,6 +77,9 @@ pub struct Rove {
     pub(crate) views: Views,
     /// The servers being read, so that no two runs write the same rows.
     pub(crate) syncing: Mutex<HashSet<SourceId>>,
+    /// Sources that are being told what the user changed.
+    pub(crate) telling: Mutex<HashSet<SourceId>>,
+    pub(crate) turns: Turns,
     config: Mutex<AppConfig>,
     /// Held while settings are written, so that the copy in memory follows the order of the writes.
     config_write: Mutex<()>,
@@ -117,6 +121,8 @@ impl Rove {
             providers: ProviderRegistry::default(),
             views: Views::default(),
             syncing: Mutex::default(),
+            telling: Mutex::default(),
+            turns: Turns::default(),
             config: Mutex::new(config),
             config_write: Mutex::default(),
             operations: Arc::default(),

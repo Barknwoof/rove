@@ -119,3 +119,60 @@ fn a_server_without_its_login_says_what_to_do_after_a_restart() {
         ServerState::Ready
     );
 }
+
+#[test]
+fn a_song_becomes_a_favourite_and_stops_being_one() {
+    let server = Server::start(&["joined/first.flac", "joined/second.flac"]);
+    let window = open();
+    add(&window, &server.url);
+    let catalogue = window.global::<Catalogue>();
+    let sections = window.global::<Sections>();
+    catalogue.invoke_changed();
+    settle();
+    sections.set_current(Section::Favourites);
+    settle();
+    assert!(has_label(&window, "No favourites yet"));
+
+    sections.set_current(Section::Songs);
+    settle();
+    let song = catalogue.get_rows().row_data(1).unwrap();
+    assert!(!song.favourite);
+    catalogue.invoke_set_favourite(song.key, true);
+    settle();
+    catalogue.invoke_changed();
+    settle();
+    assert!(catalogue.get_rows().row_data(1).unwrap().favourite);
+
+    // The row in this list is the other song's in the whole list.
+    sections.set_current(Section::Favourites);
+    settle();
+    assert_eq!(catalogue.get_rows().row_count(), 1);
+    let player = window.global::<Player>();
+    player.invoke_play_song(0);
+    settle();
+    let start = Instant::now();
+    while window
+        .core()
+        .now_playing()
+        .is_none_or(|now| now.title != "Song 1")
+    {
+        assert!(start.elapsed() < Duration::from_secs(20), "nothing plays");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(250));
+    settle();
+    assert!(player.get_favourite());
+    click(&window, "Favourite");
+    catalogue.invoke_changed();
+    settle();
+    assert!(!player.get_favourite());
+    assert!(has_label(&window, "No favourites yet"));
+    let start = Instant::now();
+    while !server.stars().is_empty() {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the server keeps the star"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}

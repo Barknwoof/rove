@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use rove_app::{AlbumRow, ArtistRow, PageAnswer, TrackRow, ViewId, ViewInfo, ViewRows};
-use rove_types::{RoveError, SourceId};
+use rove_types::{ItemKey, ItemKind, RoveError, SourceId};
 use slint::{Model, ModelNotify, ModelTracker};
 
 use super::Spawn;
@@ -159,12 +159,20 @@ fn track(row: TrackRow) -> RowData {
         artist: row.artist_text.into(),
         album: row.album_title.unwrap_or_default().into(),
         trailing: duration(row.duration_ms).into(),
+        favourite: row.starred_ms.is_some(),
     }
 }
 
 /// Tells whether a row is the track that is playing.
 pub(super) fn track_key(source: &SourceId, remote_id: &str) -> String {
     format!("{source} {remote_id}")
+}
+
+/// The track that [`track_key`] named. `None` if the text names none.
+pub(super) fn track_of(key: &str) -> Option<ItemKey> {
+    let (source, remote_id) = key.split_once(' ')?;
+    let source = SourceId::new(source).ok()?;
+    Some(ItemKey::new(source, ItemKind::Track, remote_id))
 }
 
 fn album(row: AlbumRow) -> RowData {

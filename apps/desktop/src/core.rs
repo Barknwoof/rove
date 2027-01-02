@@ -20,7 +20,7 @@ use rove_app::{
 use rove_output::DesktopOutput;
 use rove_platform::Paths;
 use rove_types::config::{AppearanceConfig, ConfigError};
-use rove_types::{RoveError, SourceId, StorageErrorKind};
+use rove_types::{ItemKey, RoveError, SourceId, StorageErrorKind};
 
 use crate::platform::{DesktopPaths, open_secret_store, start_logging};
 
@@ -290,6 +290,21 @@ impl Core {
         wanted: Wanted,
     ) -> impl Future<Output = Result<Synced, RoveError>> + 'static {
         self.rove.sync_source(op, id, wanted)
+    }
+
+    pub fn set_favourite(
+        &self,
+        item: ItemKey,
+        favourite: bool,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove.set_favourite(item, favourite)
+    }
+
+    pub fn is_favourite(
+        &self,
+        item: ItemKey,
+    ) -> impl Future<Output = Result<bool, RoveError>> + 'static {
+        self.rove.run_blocking(move |rove| rove.is_favourite(&item))
     }
 
     pub fn remove_source(

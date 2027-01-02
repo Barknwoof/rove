@@ -13,6 +13,7 @@ export struct RowData {
     album: string,
     // Duration or year.
     trailing: string,
+    favourite: bool,
 }
 
 component ListRow {
@@ -23,6 +24,7 @@ component ListRow {
     in property <bool> has-second-line;
     in property <bool> has-album;
     callback chosen();
+    callback favourite-chosen();
 
     HorizontalLayout {
         padding-left: Tokens.spacing-page - Tokens.spacing-md;
@@ -78,6 +80,18 @@ component ListRow {
                     text: root.data.album;
                     color: Tokens.text-secondary;
                 }
+                // A small target for the mouse. The keyboard has the F key, and the player bar a button.
+                if root.data.key != "": heart := TouchArea {
+                    width: Tokens.icon-md;
+                    clicked => { root.favourite-chosen(); }
+                    if root.data.favourite || touch.has-hover || heart.has-hover: Image {
+                        width: Tokens.icon-sm;
+                        height: Tokens.icon-sm;
+                        source: root.data.favourite ? @image-url("../../../../design/icons/favourites-filled.svg")
+                            : @image-url("../../../../design/icons/favourites.svg");
+                        colorize: root.data.favourite || heart.has-hover ? Tokens.accent : Tokens.text-secondary;
+                    }
+                }
                 if root.has-second-line: LabelText {
                     // Room for an hour and more.
                     width: 1.5 * Tokens.size-touch-target;
@@ -104,6 +118,7 @@ component RowListBase inherits ListView {
     callback clicked();
     // The current row was chosen, by a click or with the Return key.
     callback activated();
+    callback favourite-chosen(key: string, favourite: bool);
 
     private property <length> row-height: 2 * Tokens.spacing-sm + Tokens.type-label.line-height
         + (root.has-second-line ? Tokens.spacing-xxs + Tokens.type-caption.line-height : 0px);
@@ -146,13 +161,17 @@ component RowListBase inherits ListView {
             : data.trailing != "" ? @tr("{0}, {1}, {2}", data.title, data.artist, data.trailing)
             : data.artist != "" ? @tr("{0}, {1}", data.title, data.artist)
             : data.title;
-        accessible-description: self.playing ? @tr("Playing") : "";
+        accessible-description: self.playing && data.favourite ? @tr("Playing, favourite")
+            : self.playing ? @tr("Playing")
+            : data.favourite ? @tr("Favourite")
+            : "";
         accessible-item-selectable: true;
         accessible-item-selected: index == root.current;
         accessible-item-index: index;
         accessible-item-count: root.rows.length;
         accessible-action-default => { self.chosen(); }
 
+        favourite-chosen => { root.favourite-chosen(data.key, !data.favourite); }
         chosen => {
             root.current = index;
             root.clicked();
@@ -197,6 +216,9 @@ export component RowList inherits RowListBase {
                 root.go-to(root.rows.length - 1);
             } else if (event.text == Key.Return && root.current >= 0) {
                 root.activated();
+            } else if ((event.text == "f" || event.text == "F") && !event.modifiers.control && !event.modifiers.alt
+                    && !event.modifiers.meta && root.current >= 0 && root.rows[root.current].key != "") {
+                root.favourite-chosen(root.rows[root.current].key, !root.rows[root.current].favourite);
             } else {
                 return reject;
             }

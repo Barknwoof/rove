@@ -6,6 +6,7 @@
 
 mod credentials;
 mod events;
+mod favourites;
 mod folders;
 mod gate;
 mod library;

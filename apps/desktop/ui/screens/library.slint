@@ -22,7 +22,8 @@ component EmptyScreen inherits Page {
             : root.not-built ? @tr("Not ready yet")
             : root.info.empty-title;
         body: Catalogue.failed ? @tr("Your music is still there. Go to another section and come back to try again.")
-            : root.not-built ? @tr("This early version shows your music under Albums, Artists and Songs.")
+            : root.not-built ? @tr("This early version shows your music under Albums, Artists, Songs, Favourites and Recently added.")
+            : Catalogue.has-music && root.info.section == Section.favourites ? root.info.empty-body + " " + @tr("Use the heart beside a song.")
             : Catalogue.has-sources ? root.info.empty-body + " " + @tr("Your music sources have not brought any yet.")
             : root.info.empty-body + " " + @tr("Add a folder with music files, or a server.");
     }
@@ -56,7 +57,7 @@ component ListScreen {
             CaptionText {
                 color: Catalogue.failed ? Tokens.text-error : Tokens.text-secondary;
                 text: Catalogue.failed ? @tr("Some of this list could not be read. Scroll to try again.")
-                    : root.info.section == Section.songs ? @tr("{n} song" | "{n} songs" % root.count)
+                    : Catalogue.lists-songs(root.info.section) ? @tr("{n} song" | "{n} songs" % root.count)
                     : root.info.section == Section.albums ? @tr("{n} album" | "{n} albums" % root.count)
                     : @tr("{n} artist" | "{n} artists" % root.count);
             }
@@ -67,9 +68,10 @@ component ListScreen {
                 rows: Catalogue.rows;
                 playing-key: Player.playing-key;
                 has-second-line: root.info.section != Section.artists;
-                has-album: root.info.section == Section.songs;
+                has-album: Catalogue.lists-songs(root.info.section);
+                favourite-chosen(key, favourite) => { Catalogue.set-favourite(key, favourite); }
                 activated => {
-                    if (root.info.section == Section.songs) {
+                    if (Catalogue.lists-songs(root.info.section)) {
                         Player.play-song(self.current);
                     } else if (root.info.section == Section.albums) {
                         Player.play-album(self.current);
