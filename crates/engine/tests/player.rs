@@ -5,10 +5,11 @@
 use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use rove_audio::{
-    Decoder, MediaSource, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, Render,
-    Repeat, Resampler,
+    Decoder, MediaSource, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, RateChange,
+    Render, Repeat, Resampler,
 };
 use rove_engine::{Command, Event, Player};
 
@@ -22,6 +23,11 @@ struct Device {
     opened: Vec<PcmFormat>,
     chosen: Option<String>,
     played: Vec<i32>,
+    latency: Duration,
+    /// Silent samples since the last audio.
+    silence: usize,
+    /// What `silence` was each time the device was opened.
+    silence_at_open: Vec<usize>,
 }
 
 #[derive(Clone, Default)]
@@ -36,6 +42,11 @@ impl OutputBackend for Virtual {
 
     fn preferred_rate(&self) -> Option<u32> {
         self.0.lock().unwrap().only_rate
+    }
+
+    fn takes(&self, format: PcmFormat) -> bool {
+        let only = self.0.lock().unwrap().only_rate;
+        only.is_none_or(|rate| rate == format.sample_rate_hz)
     }
 
     fn open(
@@ -53,6 +64,8 @@ impl OutputBackend for Virtual {
         device.render = Some(render);
         device.lost = false;
         device.opened.push(want);
+        let silence = device.silence;
+        device.silence_at_open.push(silence);
         Ok(Box::new(Stream(self.clone())))
     }
 }
@@ -65,6 +78,10 @@ impl OutputStream for Stream {
 
     fn lost(&self) -> bool {
         self.0.0.lock().unwrap().lost
+    }
+
+    fn latency(&self) -> Duration {
+        self.0.0.lock().unwrap().latency
     }
 }
 
@@ -85,6 +102,10 @@ impl Virtual {
         device
             .played
             .extend_from_slice(&buffer[..frames * channels]);
+        if frames > 0 {
+            device.silence = 0;
+        }
+        device.silence += buffer.len() - frames * channels;
     }
 
     fn played(&self) -> Vec<i32> {
@@ -229,6 +250,78 @@ fn another_rate_keeps_the_stream_open_and_is_resampled() {
         to_hz: 44_100
     }));
     assert!(events.contains(&Event::Started(2)));
+}
+
+#[test]
+fn match_track_opens_the_device_at_the_rate_of_each_track() {
+    let (mut player, device) = player();
+    player.handle(Command::SetRateChange(RateChange::MatchTrack));
+    play(&mut player, &[FIRST, SECOND, HIGH, FIRST]);
+    let events = run(&mut player, &device);
+    // Every sample is as in the file, and tracks at one rate still join without a gap.
+    let mut expected = decoded(WHOLE);
+    expected.extend(decoded(HIGH));
+    expected.extend(decoded(FIRST));
+    assert!(device.played() == expected);
+    assert_eq!(rates(&device), [44_100, 96_000, 44_100]);
+    let started: Vec<Event> = (1..=4).map(Event::Started).collect();
+    assert_eq!(events[..4], started);
+    assert_eq!(events[4..], [Event::Ended]);
+}
+
+#[test]
+fn match_track_leaves_no_gap_for_a_rate_the_device_does_not_take() {
+    let (mut player, device) = player();
+    device.0.lock().unwrap().only_rate = Some(44_100);
+    player.handle(Command::SetRateChange(RateChange::MatchTrack));
+    play(&mut player, &[FIRST, HIGH]);
+    run(&mut player, &device);
+    let mut expected = decoded(FIRST);
+    expected.extend(convert(96_000, 44_100, &decoded(HIGH)));
+    assert!(device.played() == expected);
+    assert_eq!(rates(&device), [44_100]);
+}
+
+#[test]
+fn the_device_is_closed_only_when_the_end_of_a_track_has_been_heard() {
+    let (mut player, device) = player();
+    device.0.lock().unwrap().latency = Duration::from_millis(100);
+    player.handle(Command::SetRateChange(RateChange::MatchTrack));
+    play(&mut player, &[FIRST, HIGH]);
+    run(&mut player, &device);
+    // A tenth of a second of silence pushes the last of the music out of the device, at the end of the queue too.
+    let device = device.0.lock().unwrap();
+    assert!(device.silence_at_open[1] >= 4410 * 2);
+    assert!(device.silence >= 9600 * 2);
+}
+
+#[test]
+fn match_track_chosen_while_a_track_is_resampled_applies_at_once() {
+    let (mut player, device) = player();
+    // Together longer than the ring, so that the player is still resampling when the choice is made.
+    let mut items = vec![FIRST];
+    items.extend([HIGH; 20]);
+    play(&mut player, &items);
+    let mut events = Vec::new();
+    while !events.contains(&Event::Started(2)) {
+        player.tick();
+        device.pull();
+        events.extend(player.take_events());
+    }
+    let heard = device.played().len();
+    let position = player.position_ms().unwrap();
+    player.handle(Command::SetRateChange(RateChange::MatchTrack));
+    assert_eq!(rates(&device), [44_100, 96_000]);
+    run(&mut player, &device);
+    let from = position as usize * 96 * 2;
+    let high = decoded(HIGH);
+    let mut expected = high[from..].to_vec();
+    expected.extend(high.repeat(19));
+    assert!(device.played()[heard..] == expected);
+
+    // Going back changes nothing until the rate does.
+    player.handle(Command::SetRateChange(RateChange::KeepStream));
+    assert_eq!(rates(&device), [44_100, 96_000]);
 }
 
 #[test]

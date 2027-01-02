@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use common::Bench;
 use rove_app::{
     AlbumOrder, Change, FolderScan, Granted, OutputBackend, OutputError, OutputStream, PcmFormat,
-    PcmMut, PlayFrom, Playback, Render, Rove, SampleKind, TrackOrder, Verdict, ViewKind,
+    PcmMut, PlayFrom, Playback, RateChange, Render, Rove, SampleKind, TrackOrder, Verdict,
+    ViewKind,
 };
 
 type Held = Arc<Mutex<Option<Box<dyn Render>>>>;
@@ -271,6 +272,9 @@ fn the_signal_path_the_device_and_the_volume_are_known_and_kept() {
     playback
         .set_output_device(Some("other".to_owned()))
         .unwrap();
+    assert_eq!(playback.rate_change(), RateChange::KeepStream);
+    playback.set_rate_change(RateChange::MatchTrack);
+    playback.store_rate_change().unwrap();
     playback.save_place().unwrap();
     drop(playback);
     rove.close().unwrap();
@@ -278,6 +282,7 @@ fn the_signal_path_the_device_and_the_volume_are_known_and_kept() {
     let rove = bench.open();
     let playback = Playback::new(Arc::clone(&rove), Box::new(Speaker::default())).unwrap();
     assert_eq!(playback.output_device().unwrap().as_deref(), Some("other"));
+    assert_eq!(playback.rate_change(), RateChange::MatchTrack);
     assert!((playback.volume() - 0.5).abs() < f32::EPSILON);
     drop(playback);
     rove.close().unwrap();

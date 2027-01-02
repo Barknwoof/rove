@@ -15,6 +15,8 @@ pub(crate) struct Counters {
     discard_until: AtomicU64,
     /// Calls that found too little audio while more was expected.
     pub underruns: AtomicU64,
+    /// Silent samples written since the last audio. Reset before the audio is counted as consumed.
+    pub silence: AtomicU64,
     /// Set while the player expects the ring to run dry, at the end of the queue.
     pub draining: AtomicU64,
 }
@@ -57,6 +59,12 @@ impl Feed {
         self.counters
             .discard_until
             .store(self.pushed, Ordering::Release);
+    }
+
+    /// Whether the device has taken everything, and after it as much silence as it holds: `held` samples. Only then
+    /// has the end been heard, and closing the device cuts nothing off.
+    pub fn played_out(&self, held: u64) -> bool {
+        self.consumed() >= self.pushed && self.counters.silence.load(Ordering::Relaxed) >= held
     }
 
     pub fn consumed(&self) -> u64 {
@@ -116,11 +124,15 @@ impl Reader {
             }
             self.gain = target;
             chunk.commit_all();
+            self.counters.silence.store(0, Ordering::Relaxed);
             self.counters
                 .consumed
                 .fetch_add(count as u64, Ordering::Release);
         }
         out[count..].fill(S::default());
+        self.counters
+            .silence
+            .fetch_add((out.len() - count) as u64, Ordering::Relaxed);
         if count < out.len() && self.counters.draining.load(Ordering::Relaxed) == 0 {
             self.counters.underruns.fetch_add(1, Ordering::Relaxed);
         }

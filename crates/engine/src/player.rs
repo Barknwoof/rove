@@ -3,10 +3,11 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use rove_audio::{
     DecodeError, Decoder, EntryId, Granted, MediaSource, OutputBackend, OutputError, OutputStream,
-    PcmFormat, Queue, Repeat, Resampler, Sequence, Step, StreamInfo,
+    PcmFormat, Queue, RateChange, Repeat, Resampler, Sequence, Step, StreamInfo,
 };
 
 use crate::ring::Feed;
@@ -27,6 +28,9 @@ where
 
 /// How many decoded blocks one tick passes on at most: more than the half second the device is given.
 const BLOCKS_PER_TICK: u32 = 128;
+
+/// The longest wait for a device to play what it holds, whatever it says of itself.
+const LONGEST_LATENCY: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug)]
 pub enum Command<T> {
@@ -57,6 +61,7 @@ pub enum Command<T> {
     Stop,
     /// Plays on this device from now on; `None` is the system's default.
     SetDevice(Option<String>),
+    SetRateChange(RateChange),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +102,16 @@ struct Output {
     format: PcmFormat,
 }
 
+impl Output {
+    /// Whether all that was decoded has been heard, not only handed over.
+    fn played_out(&self) -> bool {
+        let latency = self.stream.latency().min(LONGEST_LATENCY).as_micros() as u64;
+        let frames = (latency * u64::from(self.format.sample_rate_hz)).div_ceil(1_000_000);
+        self.feed
+            .played_out(frames * u64::from(self.format.channels))
+    }
+}
+
 pub struct Player<T> {
     queue: Queue<T>,
     backend: Box<dyn OutputBackend>,
@@ -120,6 +135,7 @@ pub struct Player<T> {
     marks: VecDeque<Mark>,
     /// Set while the ring empties before the device is reopened for another format.
     switching: Option<StreamInfo>,
+    rate_change: RateChange,
     paused: bool,
     failures: usize,
     events: Vec<Event>,
@@ -143,6 +159,7 @@ impl<T: Send> Player<T> {
             sent: 0,
             marks: VecDeque::new(),
             switching: None,
+            rate_change: RateChange::default(),
             paused: false,
             failures: 0,
             events: Vec::new(),
@@ -187,9 +204,20 @@ impl<T: Send> Player<T> {
         Some((output.format, output.stream.granted()))
     }
 
-    /// Lets go of the device and, unless paused, goes on where it was on the one now chosen.
-    fn move_to_device(&mut self, id: Option<&str>) {
-        self.backend.choose(id);
+    fn set_rate_change(&mut self, rate_change: RateChange) {
+        self.rate_change = rate_change;
+        // A track that is being resampled gets its own rate now, not only when the next one comes.
+        if rate_change == RateChange::MatchTrack
+            && self.resampler.is_some()
+            && let Some(sequence) = &self.sequence
+            && self.backend.takes(format_of(sequence.current().info()))
+        {
+            self.reopen();
+        }
+    }
+
+    /// Lets go of the device and, unless paused, opens the one now chosen and goes on where it was.
+    fn reopen(&mut self) {
         if self.output.is_none() {
             return;
         }
@@ -273,7 +301,11 @@ impl<T: Send> Player<T> {
                 self.volume
                     .store(volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
             }
-            Command::SetDevice(id) => self.move_to_device(id.as_deref()),
+            Command::SetDevice(id) => {
+                self.backend.choose(id.as_deref());
+                self.reopen();
+            }
+            Command::SetRateChange(rate_change) => self.set_rate_change(rate_change),
             Command::Stop => {
                 self.stop();
                 self.events.push(Event::Stopped);
@@ -436,10 +468,7 @@ impl<T: Send> Player<T> {
     /// Opens the device for a track that starts afresh: at the track's own rate if it takes that, and otherwise
     /// at the device's rate with resampling. Returns `false` after reporting why neither works.
     fn open_output(&mut self, info: StreamInfo) -> bool {
-        let want = PcmFormat {
-            sample_rate_hz: info.sample_rate_hz,
-            channels: info.channels,
-        };
+        let want = format_of(info);
         self.resampler = None;
         if let Some(output) = &mut self.output
             && output.format == want
@@ -657,15 +686,19 @@ impl<T: Send> Player<T> {
         }
     }
 
-    /// The next track has another rate or channel count. The stream stays open for another rate, so that there is
-    /// no gap. Another channel count needs the device opened again, once what is buffered has played.
+    /// The next track has another rate or channel count. For another rate the stream stays open, so that there is no
+    /// gap, unless the user wants the track's rate and the device takes it. Then, and for another channel count, the
+    /// device is opened again once what is buffered has played.
     fn change_format(&mut self, info: StreamInfo) {
         self.flush();
         let Some(output) = &self.output else {
             return;
         };
         let format = output.format;
-        if info.channels != format.channels {
+        let rematch = self.rate_change == RateChange::MatchTrack
+            && info.sample_rate_hz != format.sample_rate_hz
+            && self.backend.takes(format_of(info));
+        if info.channels != format.channels || rematch {
             self.switching = Some(info);
             return;
         }
@@ -691,9 +724,11 @@ impl<T: Send> Player<T> {
             .counters
             .draining
             .store(u64::from(drying), Ordering::Relaxed);
-        if !drying || self.sent < self.block.len() || output.feed.consumed() < output.feed.pushed {
+        if !drying || self.sent < self.block.len() || !output.played_out() {
             return;
         }
+        // The device may have finished the last track since the look at the start of this step.
+        self.announce();
         if let Some(info) = self.switching.take() {
             self.marks.clear();
             if let Some(id) = self.prepared.take()
@@ -705,10 +740,15 @@ impl<T: Send> Player<T> {
                 self.prepare_next();
             }
         } else {
-            // The device may have finished the last track since the look at the start of this step.
-            self.announce();
             self.stop();
             self.events.push(Event::Ended);
         }
+    }
+}
+
+fn format_of(info: StreamInfo) -> PcmFormat {
+    PcmFormat {
+        sample_rate_hz: info.sample_rate_hz,
+        channels: info.channels,
     }
 }

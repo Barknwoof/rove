@@ -14,8 +14,8 @@ pub use decode::{DecodeError, Decoder, StreamInfo};
 pub use dither::Dither;
 pub use gapless::{Sequence, Step};
 pub use output::{
-    DeviceInfo, Granted, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, Render,
-    SampleKind,
+    DeviceInfo, Granted, OutputBackend, OutputError, OutputStream, PcmFormat, PcmMut, RateChange,
+    Render, SampleKind,
 };
 pub use queue::{Entry, EntryId, Queue, Repeat};
 pub use resample::{ResampleError, Resampler};
