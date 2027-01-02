@@ -1,0 +1,201 @@
+//! A small Subsonic server with real sound in it. Each test file uses only part of it.
+#![allow(dead_code)]
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use rove_app::NewServer;
+use rove_types::Secret;
+use serde_json::{Value, json};
+
+pub const USER: &str = "ada";
+
+#[derive(Default)]
+struct State {
+    /// The salted sign-in of the only right password is not checked: the test says what the server does.
+    refuses: AtomicBool,
+    /// Cuts every connection without an answer.
+    down: AtomicBool,
+    sign_ins: AtomicUsize,
+    /// The title and the file of each song.
+    songs: Mutex<Vec<(String, Vec<u8>)>>,
+    /// Where each request for a song began.
+    streams: Mutex<Vec<u64>>,
+}
+
+pub struct Server {
+    pub url: String,
+    state: Arc<State>,
+}
+
+impl Server {
+    /// With these files of `rove-audio` as songs.
+    pub fn start(files: &[&str]) -> Self {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../audio/tests/fixtures");
+        let songs = files.iter().enumerate().map(|(at, file)| {
+            (
+                format!("Song {at}"),
+                std::fs::read(fixtures.join(file)).unwrap(),
+            )
+        });
+        let state = Arc::new(State {
+            songs: Mutex::new(songs.collect()),
+            ..State::default()
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let shared = Arc::clone(&state);
+        // Ends with the test's process.
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let state = Arc::clone(&shared);
+                std::thread::spawn(move || {
+                    let _ = answer(&state, &stream);
+                });
+            }
+        });
+        Self { url, state }
+    }
+
+    pub fn login(&self, password: &str) -> NewServer {
+        NewServer {
+            name: "Home".to_owned(),
+            url: self.url.clone(),
+            user: USER.to_owned(),
+            password: Secret::new(password.to_owned()),
+        }
+    }
+
+    pub fn refuse(&self, refuses: bool) {
+        self.state.refuses.store(refuses, Ordering::SeqCst);
+    }
+
+    pub fn take_down(&self, down: bool) {
+        self.state.down.store(down, Ordering::SeqCst);
+    }
+
+    pub fn sign_ins(&self) -> usize {
+        self.state.sign_ins.load(Ordering::SeqCst)
+    }
+
+    pub fn drop_last_song(&self) {
+        self.state.songs.lock().unwrap().pop();
+    }
+
+    pub fn streams(&self) -> Vec<u64> {
+        self.state.streams.lock().unwrap().clone()
+    }
+}
+
+fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    let (mut length, mut start) = (0, None);
+    loop {
+        let mut header = String::new();
+        reader.read_line(&mut header)?;
+        let header = header.trim().to_ascii_lowercase();
+        if header.is_empty() {
+            break;
+        }
+        if let Some(value) = header.strip_prefix("content-length: ") {
+            length = value.parse().unwrap();
+        }
+        if let Some(value) = header.strip_prefix("range: bytes=") {
+            start = value.trim_end_matches('-').parse::<usize>().ok();
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body)?;
+    if state.down.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let target = line.split(' ').nth(1).unwrap_or_default();
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let form = String::from_utf8(body).unwrap();
+    let values: HashMap<&str, &str> = query
+        .split('&')
+        .chain(form.split('&'))
+        .filter_map(|pair| pair.split_once('='))
+        .collect();
+    let value = |name: &str| values.get(name).copied().unwrap_or_default();
+    let endpoint = path.trim_start_matches("/rest/").trim_end_matches(".view");
+    let songs = state.songs.lock().unwrap().clone();
+
+    if endpoint == "stream" && !state.refuses.load(Ordering::SeqCst) {
+        let whole = &songs[value("id")[2..].parse::<usize>().unwrap()].1;
+        let from = start.unwrap_or(0);
+        state.streams.lock().unwrap().push(from as u64);
+        let (status, range) = match start {
+            Some(from) => (
+                "206 Partial Content",
+                format!(
+                    "content-range: bytes {from}-{}/{}\r\n",
+                    whole.len() - 1,
+                    whole.len()
+                ),
+            ),
+            None => ("200 OK", String::new()),
+        };
+        write!(
+            stream,
+            "HTTP/1.1 {status}\r\ncontent-type: audio/flac\r\naccept-ranges: bytes\r\n{range}content-length: {}\r\nconnection: close\r\n\r\n",
+            whole.len() - from
+        )?;
+        return stream.write_all(&whole[from..]);
+    }
+
+    let first_page = |list: &str| value(list) == "0" || value(list).is_empty();
+    let payload = match endpoint {
+        "getOpenSubsonicExtensions" => json!({"openSubsonicExtensions": []}),
+        "ping" => {
+            state.sign_ins.fetch_add(1, Ordering::SeqCst);
+            json!({})
+        }
+        "search3" => {
+            let all: Vec<Value> = songs
+                .iter()
+                .enumerate()
+                .map(|(at, (title, file))| {
+                    json!({"id": format!("so{at}"), "isDir": false, "title": title, "album": "Night Drive",
+                        "albumId": "al1", "artist": "Mara Voss", "artistId": "ar1", "track": at + 1,
+                        "size": file.len(), "suffix": "flac", "contentType": "audio/flac", "duration": 1,
+                        "samplingRate": 44100, "bitDepth": 16, "channelCount": 2})
+                })
+                .collect();
+            let part = |count: &str, offset: &str, all: Vec<Value>| {
+                let wanted = value(count) != "0" && first_page(offset);
+                if wanted { all } else { Vec::new() }
+            };
+            json!({"searchResult3": {
+                "artist": part("artistCount", "artistOffset", vec![json!({"id": "ar1", "name": "Mara Voss"})]),
+                "album": part("albumCount", "albumOffset", vec![json!({"id": "al1", "name": "Night Drive",
+                    "artist": "Mara Voss", "artistId": "ar1", "songCount": songs.len(), "duration": 1})]),
+                "song": part("songCount", "songOffset", all),
+            }})
+        }
+        _ => json!({"error": {"code": 70, "message": "not here"}}),
+    };
+    let refused = state.refuses.load(Ordering::SeqCst) && endpoint != "getOpenSubsonicExtensions";
+    let mut inner = if refused {
+        json!({"error": {"code": 40, "message": "Wrong username or password"}})
+    } else {
+        payload
+    };
+    let failed = inner.get("error").is_some();
+    inner["status"] = if failed { "failed" } else { "ok" }.into();
+    inner["version"] = "1.16.1".into();
+    inner["type"] = "test".into();
+    inner["openSubsonic"] = true.into();
+    let body = json!({"subsonic-response": inner}).to_string();
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}

@@ -14,7 +14,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  CORE_CRATES: -p rove-types -p rove-platform -p rove-provider -p rove-db -p rove-net -p rove-subsonic -p rove-app -p rove-ffi
+  CORE_CRATES: -p rove-types -p rove-platform -p rove-provider -p rove-db -p rove-net -p rove-library -p rove-subsonic -p rove-app -p rove-ffi
 
 defaults:
   run:

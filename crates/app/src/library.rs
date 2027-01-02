@@ -1,36 +1,21 @@
 //! Changing the catalogue, and telling the client that it changed.
 
-use rove_db::repo::{catalogue, revision, sync_state};
+use rove_db::repo::revision;
 use rove_db::{DbError, WriteTx};
-use rove_types::{Item, ItemKind, RoveError, SourceId};
+use rove_library::sync;
+use rove_types::{Item, RoveError, SourceId};
 
 use crate::events::{Event, LibraryChange};
 use crate::session::Rove;
-
-/// The sync scope of a source's tracks, albums and artists.
-const CATALOGUE: &str = "catalogue";
 
 impl Rove {
     /// Stores items as `source` described them, all or none.
     ///
     /// Give artists before albums and albums before tracks. This only adds and updates. The items
-    /// are not matched with those of other sources by title, which is the job of `rove-library`.
+    /// are not matched with those of other sources by title, which `rove-library` does not do yet.
     pub fn store_items(&self, source: &SourceId, items: Vec<Item>) -> Result<(), RoveError> {
         let source = source.clone();
-        self.write_library(move |tx| {
-            let state = sync_state::get(tx, &source, CATALOGUE)?;
-            let generation = state.map_or(0, |state| state.generation);
-            catalogue::batch(tx, &source, generation, |batch| {
-                for item in &items {
-                    match item {
-                        Item::Artist(artist) => batch.artist(artist, "")?,
-                        Item::Album(album) => batch.album(album, "")?,
-                        Item::Track(track) => batch.track(track, "")?,
-                    };
-                }
-                Ok(())
-            })
-        })
+        self.write_library(move |tx| sync::add(tx, &source, &items))
     }
 
     /// Makes the catalogue of `source` exactly these items, all or none: what is not among them is removed.
@@ -41,23 +26,7 @@ impl Rove {
     ) -> Result<(), RoveError> {
         let source = source.clone();
         let now = self.now_ms();
-        self.write_library(move |tx| {
-            let generation = sync_state::start_full(tx, &source, CATALOGUE)?;
-            catalogue::batch(tx, &source, generation, |batch| {
-                for item in &items {
-                    match item {
-                        Item::Artist(artist) => batch.artist(artist, "")?,
-                        Item::Album(album) => batch.album(album, "")?,
-                        Item::Track(track) => batch.track(track, "")?,
-                    };
-                }
-                batch.remove_stale(ItemKind::Track)?;
-                batch.remove_stale(ItemKind::Album)?;
-                batch.remove_stale(ItemKind::Artist)?;
-                Ok(())
-            })?;
-            sync_state::finish(tx, &source, CATALOGUE, now)
-        })
+        self.write_library(move |tx| sync::replace(tx, &source, &items, now))
     }
 
     /// The time, as the database stores it.

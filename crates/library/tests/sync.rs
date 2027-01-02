@@ -1,0 +1,142 @@
+//! Syncing from a provider that does what the test says.
+
+#![allow(clippy::unwrap_used)]
+
+use rove_db::Database;
+use rove_db::repo::{browse, sources, sync_state};
+use rove_library::sync::{self, CATALOGUE, Synced};
+use rove_provider::{Cursor, Provider};
+use rove_testkit::{FakeLibrary, FakeProvider, now};
+use rove_types::{ItemKind, Redacted, SourceId};
+
+struct Bench {
+    _folder: tempfile::TempDir,
+    db: Database,
+    source: SourceId,
+    provider: FakeProvider,
+}
+
+impl Bench {
+    fn new(tracks: usize) -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let db = Database::open(&folder.path().join("rove.db")).unwrap();
+        let source = SourceId::new("home").unwrap();
+        let stored = sources::Source {
+            id: source.clone(),
+            kind: "test".to_owned(),
+            name: "Home".to_owned(),
+            config_json: "{}".to_owned(),
+            credential_ref: None,
+            enabled: true,
+        };
+        db.write(move |tx| sources::add(tx, &stored)).unwrap();
+        Self {
+            _folder: folder,
+            db,
+            provider: FakeProvider::new(FakeLibrary::with_tracks(source.clone(), tracks)),
+            source,
+        }
+    }
+
+    /// Takes at most `steps` batches. Returns what came and whether the run is complete.
+    fn run(&self, steps: usize) -> (Synced, bool) {
+        let mut synced = Synced::default();
+        for _ in 0..steps {
+            let after: Option<Cursor> = (self.db)
+                .read(|conn| sync::place(conn, &self.source))
+                .unwrap();
+            let batch = now(self.provider.catalogue().changes(after, 10)).unwrap();
+            let (source, more) = (self.source.clone(), batch.more);
+            synced.add(&batch.items);
+            self.db
+                .write(move |tx| sync::store(tx, &source, &batch, 1_000))
+                .unwrap();
+            if !more {
+                return (synced, true);
+            }
+        }
+        (synced, false)
+    }
+
+    fn tracks(&self) -> usize {
+        let order = browse::TrackOrder::Title;
+        (self.db)
+            .read(|conn| Ok(browse::all_tracks(conn, order)?.len()))
+            .unwrap()
+    }
+
+    fn state(&self) -> sync_state::SyncState {
+        let state = (self.db).read(|conn| sync_state::get(conn, &self.source, CATALOGUE));
+        state.unwrap().unwrap()
+    }
+}
+
+#[test]
+fn a_run_that_is_cut_off_goes_on_where_it_was() {
+    let bench = Bench::new(40);
+    let (first, complete) = bench.run(2);
+    assert!(!complete);
+    assert_eq!(bench.state().finished_ms, None);
+    let (rest, complete) = bench.run(100);
+    assert!(complete);
+    // Nothing was asked for twice.
+    assert_eq!(first.tracks + rest.tracks, 40);
+    assert_eq!(bench.tracks(), 40);
+    assert_eq!(bench.state().finished_ms, Some(1_000));
+    assert_eq!(bench.state().generation, 1);
+}
+
+#[test]
+fn the_next_run_takes_only_changes_when_the_source_can_say() {
+    let bench = Bench::new(40);
+    bench.run(100);
+    let gone = &bench.provider.script().made(rove_testkit::Call::Changes);
+    assert!(*gone > 1);
+    let track = FakeLibrary::with_tracks(bench.source.clone(), 40).keys(ItemKind::Track)[3].clone();
+    bench.provider.remove(&track);
+    let (synced, complete) = bench.run(1);
+    assert!(complete);
+    assert_eq!(synced, Synced::default());
+    assert_eq!(bench.tracks(), 39);
+}
+
+#[test]
+fn a_second_full_scan_removes_what_is_gone() {
+    let bench = Bench::new(40);
+    bench.run(100);
+    let track = FakeLibrary::with_tracks(bench.source.clone(), 40).keys(ItemKind::Track)[3].clone();
+    bench.provider.remove(&track);
+    bench.provider.forget_cursors();
+    // Nothing is removed before the scan is complete.
+    assert!(!bench.run(1).1);
+    assert_eq!(bench.tracks(), 40);
+    assert!(bench.run(100).1);
+    assert_eq!(bench.tracks(), 39);
+    assert_eq!(bench.state().generation, 2);
+}
+
+#[test]
+fn a_scan_that_the_source_begins_again_loses_nothing() {
+    let bench = Bench::new(40);
+    bench.run(2);
+    bench.provider.forget_cursors();
+    assert!(bench.run(100).1);
+    assert_eq!(bench.tracks(), 40);
+    assert_eq!(bench.state().generation, 1);
+}
+
+#[test]
+fn a_failure_is_noted_and_keeps_the_place() {
+    let bench = Bench::new(40);
+    let fail = |source: SourceId| {
+        let why = Redacted::text("no answer");
+        bench.db.write(move |tx| sync::fail(tx, &source, &why))
+    };
+    // Before the first batch there is nothing to note it with.
+    fail(bench.source.clone()).unwrap();
+    bench.run(2);
+    let before = bench.state().cursor;
+    fail(bench.source.clone()).unwrap();
+    assert_eq!(bench.state().last_error.as_deref(), Some("no answer"));
+    assert_eq!(bench.state().cursor, before);
+}
