@@ -33,6 +33,8 @@ struct State {
     plays: Mutex<Vec<(String, i64)>>,
     playlists: Mutex<Vec<Playlist>>,
     playlist_reads: AtomicUsize,
+    /// Ends the sending of a song after so many bytes, if not zero.
+    cut: AtomicUsize,
     /// Where each request for a song began.
     streams: Mutex<Vec<u64>>,
 }
@@ -156,6 +158,11 @@ impl Server {
         self.state.stars.lock().unwrap().iter().cloned().collect()
     }
 
+    /// From now on a song breaks off after so many bytes. Zero sends them whole.
+    pub fn cut_streams(&self, after: usize) {
+        self.state.cut.store(after, Ordering::SeqCst);
+    }
+
     pub fn streams(&self) -> Vec<u64> {
         self.state.streams.lock().unwrap().clone()
     }
@@ -244,7 +251,12 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
             "HTTP/1.1 {status}\r\ncontent-type: audio/flac\r\naccept-ranges: bytes\r\n{range}content-length: {}\r\nconnection: close\r\n\r\n",
             whole.len() - from
         )?;
-        return stream.write_all(&whole[from..]);
+        let rest = &whole[from..];
+        let sent = match state.cut.load(Ordering::SeqCst) {
+            0 => rest.len(),
+            cut => cut.min(rest.len()),
+        };
+        return stream.write_all(&rest[..sent]);
     }
 
     if endpoint == "getCoverArt" && value("id") == "al-1" {
