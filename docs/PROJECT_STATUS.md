@@ -92,6 +92,7 @@ Started on 2026-12-29. Screen reader checks do not hold it up (owner's decision)
 | *Keep stream* or *Match track* when the sample rate changes, in the settings | Done, tested against a virtual device. A rate the device says it does not take is still resampled, without a gap. The end of a track is now played out before the device is closed. The length of the gap on real devices is **untested** |
 | Watching music folders for changes (desktop) | Done, tested on Linux. The whole folder is read again after a change. macOS and Windows are left to CI |
 | Listening history: each track heard is stored as a play when it ends | Done, tested against a virtual device. Nothing shows the history yet (Phase 5). The gaps are below |
+| Similar artists, and artists to hear that the listener hardly knows, each with a reason | Core only, tested on made-up histories. Works without a network. With 100,000 tracks and 500,000 plays it takes 0.14 s and 0.6 s. No screen shows it yet |
 | Trying it | `cargo run --release -p rove-desktop`, then Add a music folder. Or `cargo run --release -p rove-desktop --example play -- one.flac two.flac` for the engine alone |
 
 Not done: spike S4 (it needs a phone, see spikes/S4).
