@@ -51,6 +51,7 @@ Started on 2027-01-02. To try it: `cargo run --release -p rove-desktop`, then Se
 | Covers from a server, in the lists and the player bar. Up to 256 MB stay in the cache folder, for 30 days at most | Done, tested. Covers inside local files are not shown yet |
 | Playlists from a server: shown and played in the desktop app, and read again only when they changed | Done, tested, also with a real Navidrome |
 | Changing playlists: adding songs (plus or P key), taking them out (cross or Delete key), making, renaming and deleting. The server is told first, so it has to be reachable | Done, tested, also with a real Navidrome. The order of songs cannot be changed yet |
+| Private or public: chosen when making a playlist, and changed later in the open playlist. Private unless chosen otherwise | Done, tested, also with a real Navidrome |
 | Play counts on a server: half a song or four minutes count, a play waits while the server is away, and it can be turned off | Done, tested, also with a real Navidrome |
 | Showing "now playing" on a server | The server part is done. The app does not use it yet |
 | Opening an album or an artist in the desktop app | Done, tested, also with a real Navidrome |

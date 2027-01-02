@@ -82,6 +82,7 @@ struct Playlist {
     id: String,
     name: String,
     songs: Vec<String>,
+    public: bool,
 }
 
 impl Marks {
@@ -95,7 +96,7 @@ impl Marks {
         let id = one("playlistId").or(one("id"));
         let at = id.map(|id| self.playlists.iter().position(|list| list.id == id));
         let header = |list: &Playlist| {
-            json!({"id": list.id, "name": list.name, "owner": USER, "public": false,
+            json!({"id": list.id, "name": list.name, "owner": USER, "public": list.public,
                 "songCount": list.songs.len(), "changed": "2027-01-02T09:00:00Z"})
         };
         match (seen.endpoint.as_str(), at) {
@@ -125,6 +126,7 @@ impl Marks {
                     id: format!("pl{}", self.last),
                     name: one("name")?,
                     songs: all("songId"),
+                    public: false,
                 };
                 let answer = header(&list);
                 self.playlists.push(list);
@@ -153,6 +155,7 @@ impl Marks {
                 });
                 list.songs.extend(all("songIdToAdd"));
                 list.name = one("name").unwrap_or_else(|| list.name.clone());
+                list.public = one("public").map_or(list.public, |public| public == "true");
                 Some(json!({}))
             }
             ("deletePlaylist", Some(Some(at))) => {

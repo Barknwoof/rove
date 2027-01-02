@@ -3,6 +3,14 @@ import { Tokens } from "../tokens.slint";
 import { Cover } from "cover.slint";
 import { DetailText, LabelText } from "text.slint";
 
+// Who sees a playlist on its server.
+export enum Visibility {
+    // The server does not say.
+    unknown,
+    only-me,
+    everyone
+}
+
 // One track, album or artist. Fields that do not apply are empty.
 export struct RowData {
     // False while the row is being read.
@@ -23,6 +31,7 @@ export struct RowData {
     is-playlist: bool,
     // A playlist that this account may change.
     editable: bool,
+    visibility: Visibility,
     // How many a playlist has.
     songs: int,
     // Empty while there is none.
@@ -109,7 +118,9 @@ component ListRow {
                         }
                         DetailText {
                             horizontal-stretch: 1;
-                            text: root.data.is-playlist ? @tr("{n} song" | "{n} songs" % root.data.songs) : root.data.artist;
+                            text: !root.data.is-playlist ? root.data.artist
+                                : root.data.visibility == Visibility.everyone ? @tr("{n} song · Public" | "{n} songs · Public" % root.data.songs)
+                                : @tr("{n} song" | "{n} songs" % root.data.songs);
                         }
                     }
                 }
@@ -239,6 +250,7 @@ component RowListBase inherits ListView {
 
         accessible-role: list-item;
         accessible-label: !data.loaded ? @tr("Loading")
+            : data.is-playlist && data.visibility == Visibility.everyone ? @tr("{0}, {n} song, public" | "{0}, {n} songs, public" % data.songs, data.title)
             : data.is-playlist ? @tr("{0}, {n} song" | "{0}, {n} songs" % data.songs, data.title)
             : data.is-artist && root.has-album ? @tr("{0}, artist", data.title)
             : data.is-album && root.has-album ? @tr("{0}, {1}, album", data.title, data.artist)

@@ -461,7 +461,9 @@ fn a_song_goes_into_a_playlist_and_into_a_new_one() {
     picker.set_text("Rain".into());
     picker.invoke_look();
     settle();
+    click(&window, "Public, everyone on the server");
     click(&window, "Make a new playlist");
+    assert!(server.is_public(2));
     settle();
     assert!(has_label(&window, "Added to Rain."));
 
@@ -520,6 +522,10 @@ fn a_playlist_loses_a_song_gets_a_name_and_is_deleted() {
     settle();
     assert_eq!(catalogue.get_inside_title(), "Day");
     assert!(has_label(&window, "Rename"), "it no longer asks");
+
+    click(&window, "Make public");
+    settle();
+    assert!(server.is_public(0) && has_label(&window, "Make private"));
 
     click(&window, "Delete");
     assert_eq!(catalogue.get_depth(), 1, "it asks first");

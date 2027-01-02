@@ -14,6 +14,7 @@ use super::rows::{PagedRows, track_of};
 use crate::core::Core;
 use crate::ui::{
     Catalogue, ChangeState, Downloads, Finder, MainWindow, RowData, Rows, Section, Sections,
+    Visibility,
 };
 
 pub struct Library {
@@ -42,6 +43,7 @@ struct Inside {
     detail: SharedString,
     /// A playlist that this account may change.
     editable: bool,
+    visibility: Visibility,
     /// Where it was in its list, to come back to it.
     row: i32,
 }
@@ -58,6 +60,7 @@ impl Inside {
             title: data.title,
             detail: details.join(" · ").into(),
             editable: data.editable,
+            visibility: data.visibility,
             row,
         }
     }
@@ -208,6 +211,12 @@ impl Library {
         catalogue.on_rename(move |name| {
             if let Some(library) = weak.upgrade() {
                 library.rename(&name);
+            }
+        });
+        let weak = Rc::downgrade(&library);
+        catalogue.on_set_public(move |public| {
+            if let Some(library) = weak.upgrade() {
+                library.set_public(public);
             }
         });
         let weak = Rc::downgrade(&library);
@@ -394,6 +403,25 @@ impl Library {
         }
     }
 
+    fn set_public(&self, public: bool) {
+        if let Some(id) = self.to_change() {
+            let asked = self.core.set_playlist_public(id, public);
+            self.change(id, asked, move |me| {
+                let now = if public {
+                    Visibility::Everyone
+                } else {
+                    Visibility::OnlyMe
+                };
+                if let Some(last) = me.inside.borrow_mut().last_mut() {
+                    last.visibility = now;
+                }
+                if let Some(window) = me.window.upgrade() {
+                    window.global::<Catalogue>().set_visibility(now);
+                }
+            });
+        }
+    }
+
     fn delete(&self) {
         if let Some(id) = self.to_change() {
             self.change(id, self.core.delete_playlist(id), |me| {
@@ -521,6 +549,8 @@ impl Library {
             let detail = inside.last().map(|one| one.detail.clone());
             catalogue.set_inside_detail(detail.unwrap_or_default());
             catalogue.set_can_change(inside.last().is_some_and(|one| one.editable));
+            let visibility = inside.last().map(|one| one.visibility);
+            catalogue.set_visibility(visibility.unwrap_or_default());
             catalogue.set_change(ChangeState::None);
             catalogue.set_downloads(Downloads::default());
             catalogue.set_outside_title(title(inside.iter().rev().nth(1)).unwrap_or_default());

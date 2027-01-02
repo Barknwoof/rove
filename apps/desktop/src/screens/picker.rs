@@ -83,7 +83,7 @@ impl PlaylistPicker {
             let track = picker.track.borrow().clone();
             if let (Some((id, name)), Some(track)) = (chosen, track) {
                 let added = picker.core.add_to_playlist(id, track);
-                picker.finish(name, added);
+                picker.finish(name, async move { added.await.map(|()| true) });
             }
         });
         let me = picker.me.clone();
@@ -92,12 +92,19 @@ impl PlaylistPicker {
                 return;
             };
             let window = picker.window.upgrade();
-            let name = window.map(|window| window.global::<Picker>().get_text());
-            let name = name.unwrap_or_default().trim().to_owned();
+            let Some(window) = window else {
+                return;
+            };
+            let wanted = window.global::<Picker>();
+            let name = wanted.get_text().trim().to_owned();
+            let public = wanted.get_public();
             let track = picker.track.borrow().clone();
             if let (false, Some(track)) = (name.is_empty(), track) {
-                let made = picker.core.create_playlist(name.clone(), track);
-                picker.finish(name.into(), async move { made.await.map(drop) });
+                let made = picker.core.create_playlist(name.clone(), public, track);
+                picker.finish(name.into(), async move {
+                    let made = made.await?;
+                    Ok(made.public.is_none_or(|now| now == public))
+                });
             }
         });
         picker
@@ -115,6 +122,7 @@ impl PlaylistPicker {
         let picker = window.global::<Picker>();
         picker.set_song(title);
         picker.set_text(SharedString::default());
+        picker.set_public(false);
         picker.set_state(PickerState::Loading);
         self.show();
         picker.set_open(true);
@@ -170,10 +178,11 @@ impl PlaylistPicker {
         self.rows.replace(Some(rows));
     }
 
+    /// `done` tells whether the playlist is as private or public as asked.
     fn finish(
         &self,
         name: SharedString,
-        done: impl Future<Output = Result<(), RoveError>> + 'static,
+        done: impl Future<Output = Result<bool, RoveError>> + 'static,
     ) {
         let turn = self.turn.get();
         self.set_state(PickerState::Adding);
@@ -184,7 +193,7 @@ impl PlaylistPicker {
                 return;
             };
             match done {
-                Ok(()) => me.tell(name, turn),
+                Ok(as_asked) => me.tell(name, as_asked, turn),
                 Err(error) => {
                     tracing::error!(%error, "a song was not added to a playlist");
                     if let (true, Some(window)) = (me.turn.get() == turn, me.window.upgrade()) {
@@ -198,7 +207,7 @@ impl PlaylistPicker {
         }));
     }
 
-    fn tell(&self, name: SharedString, turn: u64) {
+    fn tell(&self, name: SharedString, as_asked: bool, turn: u64) {
         let Some(window) = self.window.upgrade() else {
             return;
         };
@@ -207,6 +216,7 @@ impl PlaylistPicker {
         if self.turn.get() == turn {
             picker.set_open(false);
         }
+        picker.set_other_visibility(!as_asked);
         picker.set_added_to(name);
         let window = self.window.clone();
         self.told.start(TimerMode::SingleShot, TOLD, move || {

@@ -1,4 +1,4 @@
-import { RowData } from "components/row-list.slint";
+import { RowData, Visibility } from "components/row-list.slint";
 import { Section } from "sections.slint";
 
 // What the rows of a list are.
@@ -36,6 +36,7 @@ export global Catalogue {
     in property <string> outside-title;
     // It is a playlist that this account may change.
     in property <bool> can-change;
+    in property <Visibility> visibility;
     in property <ChangeState> change;
     // Of the open album or playlist.
     in property <Downloads> downloads;
@@ -55,6 +56,7 @@ export global Catalogue {
     // Changes to the open playlist. The server is told first.
     callback take-out(row: int);
     callback rename(name: string);
+    callback set-public(public: bool);
     callback delete-playlist();
     // Keeps the songs of the open album or playlist as files, or deletes those files.
     callback download();

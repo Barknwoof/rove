@@ -242,6 +242,8 @@ pub struct Playlist {
     pub updated_ms: Option<i64>,
     /// False when this account may read the playlist but not change it.
     pub editable: bool,
+    /// Whether the other accounts of the server see it. `None` if the server does not say.
+    pub public: Option<bool>,
     pub artwork: Option<ArtworkRef>,
 }
 

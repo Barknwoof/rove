@@ -375,10 +375,11 @@ impl Core {
     pub fn create_playlist(
         &self,
         name: String,
+        public: bool,
         track: ItemKey,
-    ) -> impl Future<Output = Result<i64, RoveError>> + 'static {
+    ) -> impl Future<Output = Result<PlaylistRow, RoveError>> + 'static {
         let source = track.source.clone();
-        self.rove.create_playlist(source, name, vec![track])
+        self.rove.create_playlist(source, name, public, vec![track])
     }
 
     pub fn add_to_playlist(
@@ -404,6 +405,14 @@ impl Core {
         name: String,
     ) -> impl Future<Output = Result<(), RoveError>> + 'static {
         self.rove.rename_playlist(id, name)
+    }
+
+    pub fn set_playlist_public(
+        &self,
+        id: i64,
+        public: bool,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove.set_playlist_public(id, public)
     }
 
     pub fn delete_playlist(
