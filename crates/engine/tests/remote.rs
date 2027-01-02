@@ -30,6 +30,8 @@ struct State {
     faults: HashMap<&'static str, ErrorKind>,
     /// Every stream breaks at this byte, and none can be opened there.
     limit: Option<usize>,
+    /// What is asked for from this byte on is not held up by `limit`.
+    beyond: Option<u64>,
     /// How long opening takes.
     delay: Duration,
     ignores_ranges: bool,
@@ -45,6 +47,7 @@ struct Body {
     server: Server,
     file: Arc<[u8]>,
     at: usize,
+    beyond: bool,
     info: StreamInfo,
 }
 
@@ -58,7 +61,8 @@ impl Fetch for Track {
             if let Some(kind) = state.faults.get(self.1) {
                 return Err(ProviderError::from(*kind));
             }
-            if state.limit.is_some_and(|limit| start as usize >= limit) {
+            let beyond = state.beyond.is_some_and(|from| start >= from);
+            if !beyond && state.limit.is_some_and(|limit| start as usize >= limit) {
                 return Err(ErrorKind::Offline.into());
             }
             let file = Arc::clone(&state.files[self.1]);
@@ -66,6 +70,7 @@ impl Fetch for Track {
             Ok(Box::new(Body {
                 server: self.0.clone(),
                 at: start as usize,
+                beyond,
                 info: StreamInfo {
                     mime: None,
                     total_bytes: Some(file.len() as u64),
@@ -86,7 +91,7 @@ impl ByteStream for Body {
 
     fn read<'a>(&'a mut self, buf: &'a mut [u8]) -> Fut<'a, usize> {
         Box::pin(async move {
-            let limit = self.server.0.lock().unwrap().limit;
+            let limit = self.server.0.lock().unwrap().limit.filter(|_| !self.beyond);
             let end = limit.unwrap_or(usize::MAX).min(self.file.len());
             if self.at >= end && end < self.file.len() {
                 return Err(ErrorKind::Offline.into());
@@ -329,14 +334,14 @@ fn a_track_that_is_gone_is_passed_over() {
 fn a_seek_fetches_only_what_is_missing() {
     for ignores_ranges in [false, true] {
         let mut bench = Bench::new();
-        // So little arrives that the end is far outside the window.
+        // Enough to start arrives, but so little that the end stays far outside the window, however fast the server is.
         bench.set(|state| {
-            state.limit = Some(1_000_000);
+            state.limit = Some(2_000_000);
+            state.beyond = Some(6_000_000);
             state.ignores_ranges = ignores_ranges;
         });
         bench.play(&[LONG]);
         bench.until_event(Event::Started(1));
-        bench.set(|state| state.limit = None);
         bench.player.handle(Command::SeekMs(40_000));
         bench.device.0.lock().unwrap().played.clear();
         bench.events.clear();
