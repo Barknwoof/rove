@@ -253,7 +253,7 @@ fn a_playlist_is_read_again_when_a_song_of_it_was_away() {
         let (source, all) = (bench.source.clone(), [playlist.clone()]);
         let stored = bench.db.write(move |tx| {
             sync::replace(tx, &source, &items, &[], 1)?;
-            playlists::finish(tx, &source, &all)
+            playlists::finish(tx, &source, &all, &std::collections::HashSet::new())
         });
         stored.unwrap();
     };
