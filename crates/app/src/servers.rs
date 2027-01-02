@@ -201,7 +201,10 @@ impl Rove {
                 });
             }
             let _syncing = Syncing(Arc::clone(&rove), id.clone());
+            let turn = rove.turns.of(&id).lock_owned().await;
             let result = rove.read_source(&id, wanted).await;
+            drop(turn);
+            rove.tell_source(id.clone());
             match &result {
                 Ok(synced) => tracing::info!(
                     source = %id,

@@ -3,7 +3,8 @@
 #![allow(clippy::unwrap_used)]
 
 use rove_db::Database;
-use rove_db::repo::{browse, sources, sync_state};
+use rove_db::repo::{browse, marks, sources, sync_state};
+use rove_library::pending::{self, Change};
 use rove_library::sync::{self, CATALOGUE, Synced, Wanted};
 use rove_provider::{Cursor, Provider};
 use rove_testkit::{FakeLibrary, FakeProvider, now};
@@ -156,4 +157,72 @@ fn a_failure_is_noted_and_keeps_the_place() {
     fail(bench.source.clone()).unwrap();
     assert_eq!(bench.state().last_error.as_deref(), Some("no answer"));
     assert_eq!(bench.state().cursor, before);
+}
+
+#[test]
+fn a_change_stays_until_the_source_has_taken_it() {
+    let bench = Bench::new(5);
+    bench.run(100);
+    let item = FakeLibrary::with_tracks(bench.source.clone(), 5).keys(ItemKind::Track)[2].clone();
+    let change = |since_ms| Change {
+        item: item.clone(),
+        since_ms,
+    };
+    let set = |change: Change| {
+        (bench.db)
+            .write(move |tx| pending::set_favourite(tx, &change, true))
+            .unwrap()
+    };
+    let waiting = || (bench.db).read(|conn| pending::waiting(conn, &bench.source));
+    let starred = || (bench.db).read(|conn| marks::starred(conn, &item)).unwrap();
+    assert!(set(change(Some(7))));
+    assert!(set(change(None)));
+    assert!(set(change(Some(9))));
+    assert_eq!(
+        waiting().unwrap(),
+        [change(Some(9))],
+        "only the last counts"
+    );
+
+    // The source brings its own state again.
+    bench.provider.forget_cursors();
+    bench.run(100);
+    assert_eq!(starred(), Some(9));
+
+    now(pending::deliver(&bench.provider, &change(Some(9)))).unwrap();
+    // The user was faster: what was told is not the last word.
+    set(change(None));
+    let told = change(Some(9));
+    bench.db.write(move |tx| pending::done(tx, &told)).unwrap();
+    assert_eq!(waiting().unwrap(), [change(None)]);
+    let told = change(None);
+    bench.db.write(move |tx| pending::done(tx, &told)).unwrap();
+    assert!(waiting().unwrap().is_empty());
+
+    bench.provider.forget_cursors();
+    bench.run(100);
+    assert!(starred().is_some(), "the source was told that it is one");
+}
+
+#[test]
+fn files_read_again_leave_the_favourites() {
+    let bench = Bench::new(0);
+    let library = FakeLibrary::with_tracks(bench.source.clone(), 3);
+    let items = library.items.clone();
+    let item = library.keys(ItemKind::Track)[0].clone();
+    let change = Change {
+        item: item.clone(),
+        since_ms: Some(5),
+    };
+    let source = bench.source.clone();
+    (bench.db)
+        .write(move |tx| {
+            sync::replace(tx, &source, &items, 1)?;
+            pending::set_favourite(tx, &change, false)?;
+            assert!(pending::waiting(tx, &source)?.is_empty());
+            sync::replace(tx, &source, &items, 2)
+        })
+        .unwrap();
+    let starred = (bench.db).read(|conn| marks::starred(conn, &item)).unwrap();
+    assert_eq!(starred, Some(5));
 }

@@ -7,9 +7,10 @@ use rove_app::{AlbumOrder, TrackOrder, ViewKind};
 use slint::{ComponentHandle as _, Model as _, ModelRc};
 
 use super::Spawn;
-use super::rows::PagedRows;
+use super::player;
+use super::rows::{PagedRows, track_of};
 use crate::core::Core;
-use crate::ui::{Catalogue, MainWindow, Section, Sections};
+use crate::ui::{Catalogue, Finder, MainWindow, Section, Sections};
 
 pub struct Library {
     window: slint::Weak<MainWindow>,
@@ -34,9 +35,18 @@ enum Refresh {
 /// `None` for a section that has no list of its own yet.
 fn kind(section: Section) -> Option<ViewKind> {
     match section {
-        Section::Songs => Some(ViewKind::Tracks(TrackOrder::Title)),
         Section::Albums => Some(ViewKind::Albums(AlbumOrder::Artist)),
         Section::Artists => Some(ViewKind::Artists),
+        _ => song_order(section).map(ViewKind::Tracks),
+    }
+}
+
+/// The order of a section that lists songs.
+pub(super) fn song_order(section: Section) -> Option<TrackOrder> {
+    match section {
+        Section::Songs => Some(TrackOrder::Title),
+        Section::Favourites => Some(TrackOrder::Favourites),
+        Section::RecentlyAdded => Some(TrackOrder::RecentlyAdded),
         _ => None,
     }
 }
@@ -65,11 +75,27 @@ impl Library {
                 library.changed();
             }
         });
+        let weak = Rc::downgrade(&library);
+        catalogue.on_set_favourite(move |key, favourite| {
+            if let (Some(library), Some(track)) = (weak.upgrade(), track_of(&key)) {
+                // The list is read again once it is stored.
+                let stored = library.core.set_favourite(track, favourite);
+                (library.spawn)(Box::pin(async move {
+                    if let Err(error) = stored.await {
+                        tracing::error!(%error, "a favourite was not stored");
+                    }
+                }));
+            }
+        });
         library
     }
 
     fn changed(&self) {
         self.refresh();
+        if let Some(window) = self.window.upgrade() {
+            player::show_favourite(&window, &self.core, self.spawn);
+            window.global::<Finder>().invoke_look();
+        }
         let list = self.list.borrow().clone();
         match list {
             Some(list) if list.row_count() > 0 => list.outdated(),

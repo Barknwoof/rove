@@ -45,7 +45,12 @@ impl Kind {
     pub fn open() -> Self {
         Self {
             open: true,
-            extensions: vec!["formPost", "transcodeOffset", "apiKeyAuthentication"],
+            extensions: vec![
+                "formPost",
+                "transcodeOffset",
+                "apiKeyAuthentication",
+                "playbackReport",
+            ],
             ..Self::default()
         }
     }
@@ -57,8 +62,34 @@ pub struct Seen {
     pub endpoint: String,
     /// The path and query as sent.
     pub target: String,
+    /// Of a name that comes several times, the last one.
     pub values: HashMap<String, String>,
+    pub pairs: Vec<(String, String)>,
     pub range: Option<u64>,
+}
+
+/// What the account changed: the star and the rating of each item.
+#[derive(Default)]
+struct Marks {
+    stars: HashMap<String, bool>,
+    ratings: HashMap<String, u8>,
+}
+
+impl Marks {
+    fn on(&self, mut items: Vec<Value>) -> Vec<Value> {
+        for item in &mut items {
+            let id = item["id"].as_str().unwrap().to_owned();
+            match self.stars.get(&id) {
+                Some(true) => item["starred"] = "2027-01-02T09:00:00Z".into(),
+                Some(false) => drop(item.as_object_mut().unwrap().remove("starred")),
+                None => {}
+            }
+            if let Some(rating) = self.ratings.get(&id) {
+                item["userRating"] = (*rating).into();
+            }
+        }
+        items
+    }
 }
 
 pub struct Server {
@@ -72,13 +103,14 @@ impl Server {
         let url = format!("http://{}/music/", listener.local_addr().unwrap());
         let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
         let log = seen.clone();
+        let marks: Arc<Mutex<Marks>> = Arc::default();
         tokio::spawn(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
-                let (kind, log) = (kind.clone(), log.clone());
+                let (kind, log, marks) = (kind.clone(), log.clone(), marks.clone());
                 tokio::spawn(async move {
                     while let Some(request) = read_request(&mut stream).await {
                         log.lock().unwrap().push(request.clone());
-                        let reply = answer(&kind, &request);
+                        let reply = answer(&kind, &request, &mut marks.lock().unwrap());
                         if stream.write_all(&reply).await.is_err() {
                             return;
                         }
@@ -140,6 +172,9 @@ async fn read_request(stream: &mut tokio::net::TcpStream) -> Option<Seen> {
     let (path, query) = target.split_once('?').unwrap_or((&target, ""));
     let pairs = url::form_urlencoded::parse(query.as_bytes());
     let pairs = pairs.chain(url::form_urlencoded::parse(&body));
+    let pairs: Vec<(String, String)> = pairs
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
     let range = header("range").and_then(|range| {
         let start = range.strip_prefix("bytes=")?.strip_suffix('-')?.to_owned();
         start.parse().ok()
@@ -150,9 +185,8 @@ async fn read_request(stream: &mut tokio::net::TcpStream) -> Option<Seen> {
             .strip_prefix("/music/rest/")?
             .strip_suffix(".view")?
             .to_owned(),
-        values: pairs
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .collect(),
+        values: pairs.iter().cloned().collect(),
+        pairs,
         target,
         range,
     })
@@ -212,7 +246,7 @@ pub fn file(number: usize) -> Vec<u8> {
     bytes.collect()
 }
 
-fn answer(kind: &Kind, seen: &Seen) -> Vec<u8> {
+fn answer(kind: &Kind, seen: &Seen, marks: &mut Marks) -> Vec<u8> {
     let value = |name: &str| {
         seen.values
             .get(name)
@@ -231,6 +265,27 @@ fn answer(kind: &Kind, seen: &Seen) -> Vec<u8> {
     }
     let id = value("id");
     let by_id = |all: Vec<Value>| all.into_iter().find(|item| item["id"] == id);
+    if let "star" | "unstar" | "setRating" = seen.endpoint.as_str() {
+        for (name, id) in &seen.pairs {
+            if let "id" | "albumId" | "artistId" = name.as_str() {
+                match seen.endpoint.as_str() {
+                    "setRating" => {
+                        let rating = value("rating").parse().unwrap();
+                        marks.ratings.insert(id.clone(), rating);
+                    }
+                    endpoint => {
+                        marks.stars.insert(id.clone(), endpoint == "star");
+                    }
+                }
+            }
+        }
+        return message(kind, 0, json!({}));
+    }
+    let (artists, albums, songs) = (
+        || marks.on(artists()),
+        || marks.on(albums()),
+        || marks.on(songs()),
+    );
     let album_songs = |album: &str| {
         let songs = songs().into_iter();
         songs
@@ -269,6 +324,21 @@ fn answer(kind: &Kind, seen: &Seen) -> Vec<u8> {
         "search3" if value("query").is_empty() && (!kind.open || kind.no_empty_search) => {
             Some(json!({"searchResult3": {}}))
         }
+        "search3" if !value("query").is_empty() => {
+            let named = |all: Vec<Value>, name: &str, count: usize| {
+                let all = all.into_iter();
+                let found =
+                    all.filter(|item| item[name].as_str().unwrap().contains(value("query")));
+                found.take(count).collect::<Vec<_>>()
+            };
+            Some(json!({"searchResult3": {
+                "artist": named(artists(), "name", count("artistCount")),
+                "album": named(albums(), "name", count("albumCount")),
+                "song": named(songs(), "title", count("songCount")),
+            }}))
+        }
+        "scrobble" if !id.is_empty() => Some(json!({})),
+        "reportPlayback" if kind.extensions.contains(&"playbackReport") => Some(json!({})),
         "search3" => Some(json!({"searchResult3": {
             "artist": page(artists(), count("artistCount"), count("artistOffset")),
             "album": page(albums(), count("albumCount"), count("albumOffset")),

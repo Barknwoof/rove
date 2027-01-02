@@ -10,9 +10,11 @@ export component TextField inherits VerticalLayout {
     in property <bool> enabled: true;
     in-out property <string> text <=> edit.text;
     callback accepted();
+    callback edited();
     // It took the keyboard focus. `top` is its position in the window.
     callback item-focused(top: length, height: length);
 
+    forward-focus: edit;
     spacing: Tokens.spacing-xs;
     alignment: start;
 
@@ -24,6 +26,7 @@ export component TextField inherits VerticalLayout {
         placeholder-text: root.example;
         accessible-label: root.label;
         accepted => { root.accepted(); }
+        edited => { root.edited(); }
         changed has-focus => {
             if (self.has-focus) {
                 root.item-focused(self.absolute-position.y, self.height);

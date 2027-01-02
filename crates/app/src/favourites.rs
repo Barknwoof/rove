@@ -1,0 +1,149 @@
+//! Favourites: stored here at once, and told to the item's source when that can be reached.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use rove_db::repo::{marks, sources};
+use rove_library::pending::{self, Change};
+use rove_types::{ErrorKind, ItemKey, RoveError, SourceId};
+
+use crate::lock;
+use crate::session::Rove;
+
+const FIRST_PAUSE: Duration = Duration::from_secs(5);
+const LONGEST_PAUSE: Duration = Duration::from_secs(60);
+
+/// Reading a source and telling it something take turns. Otherwise a page that was read before the source knew of a
+/// change could be stored after the change is no longer remembered as untold, and undo it here.
+#[derive(Default)]
+pub(crate) struct Turns(Mutex<HashMap<SourceId, Arc<tokio::sync::Mutex<()>>>>);
+
+impl Turns {
+    pub(crate) fn of(&self, source: &SourceId) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(lock(&self.0).entry(source.clone()).or_default())
+    }
+}
+
+enum Told {
+    Everything,
+    /// The source cannot be reached. Later it may be.
+    Later,
+    /// Trying again by itself would not help.
+    GivenUp,
+}
+
+impl Rove {
+    pub fn is_favourite(&self, item: &ItemKey) -> Result<bool, RoveError> {
+        Ok(self.db.read(|conn| marks::starred(conn, item))?.is_some())
+    }
+
+    /// Makes a track, album or artist a favourite, or not. It is done once it is stored. A server is told in the
+    /// background, if need be after the next start.
+    pub fn set_favourite(
+        self: &Arc<Self>,
+        item: ItemKey,
+        favourite: bool,
+    ) -> impl Future<Output = Result<(), RoveError>> + Send + 'static {
+        let rove = Arc::clone(self);
+        self.run_blocking(move |this| {
+            let source = this.db.read(|conn| sources::get(conn, &item.source))?;
+            let tell = source.is_some_and(|source| source.kind == rove_subsonic::KIND);
+            let change = Change {
+                item,
+                since_ms: favourite.then(|| this.now_ms()),
+            };
+            let id = change.item.source.clone();
+            if !this.write_library(move |tx| pending::set_favourite(tx, &change, tell))? {
+                return Err(RoveError::NotFound { what: "item" });
+            }
+            if tell {
+                rove.tell_source(id);
+            }
+            Ok(())
+        })
+    }
+
+    /// Tells a source what it has not been told, and goes on trying while it is away. Does not block.
+    pub(crate) fn tell_source(self: &Arc<Self>, id: SourceId) {
+        // Whoever is at it already looks again before the end.
+        let Some(mut telling) = Telling::start(self, &id) else {
+            return;
+        };
+        let rove = Arc::clone(self);
+        // It starts by itself. Closing ends it, and the next start goes on.
+        drop(
+            self.run_operation(self.new_operation(), move |_| async move {
+                let mut pause = FIRST_PAUSE;
+                loop {
+                    match rove.tell_once(&id).await? {
+                        Told::GivenUp => return Ok(()),
+                        Told::Later => {
+                            tokio::time::sleep(pause).await;
+                            pause = (pause * 2).min(LONGEST_PAUSE);
+                            continue;
+                        }
+                        Told::Everything => drop(telling),
+                    }
+                    // What came after the last look found someone at it.
+                    if rove.untold(&id).await?.is_empty() {
+                        return Ok(());
+                    }
+                    match Telling::start(&rove, &id) {
+                        Some(again) => telling = again,
+                        None => return Ok(()),
+                    }
+                }
+            }),
+        );
+    }
+
+    async fn untold(self: &Arc<Self>, id: &SourceId) -> Result<Vec<Change>, RoveError> {
+        let id = id.clone();
+        self.in_background(move |rove| Ok(rove.db.read(|conn| pending::waiting(conn, &id))?))
+            .await
+    }
+
+    async fn tell_once(self: &Arc<Self>, id: &SourceId) -> Result<Told, RoveError> {
+        let _turn = self.turns.of(id).lock_owned().await;
+        let waiting = self.untold(id).await?;
+        if waiting.is_empty() {
+            return Ok(Told::Everything);
+        }
+        let provider = self.provider_of(id).await?;
+        for change in waiting {
+            if let Err(error) = pending::deliver(&*provider, &change).await {
+                tracing::warn!(source = %id, %error, "a source did not take a favourite");
+                match error.kind {
+                    // It will never take this one. The next full reading shows what it has instead.
+                    ErrorKind::NotFound | ErrorKind::Unsupported | ErrorKind::NotPermitted => {}
+                    // Asking again could lock the account. The next start or reading tries again.
+                    ErrorKind::AuthRejected | ErrorKind::AuthLockedOut => return Ok(Told::GivenUp),
+                    _ => return Ok(Told::Later),
+                }
+            }
+            self.in_background(move |rove| {
+                Ok(rove.db.write(move |tx| pending::done(tx, &change))?)
+            })
+            .await?;
+        }
+        Ok(Told::Everything)
+    }
+}
+
+/// Takes the source out of the set again, however the work ends.
+struct Telling(Arc<Rove>, SourceId);
+
+impl Telling {
+    fn start(rove: &Arc<Rove>, id: &SourceId) -> Option<Self> {
+        let first = lock(&rove.telling).insert(id.clone());
+        first.then(|| Self(Arc::clone(rove), id.clone()))
+    }
+}
+
+impl Drop for Telling {
+    fn drop(&mut self) {
+        lock(&self.0.telling).remove(&self.1);
+    }
+}

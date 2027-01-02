@@ -6,6 +6,8 @@ use rove_types::ArtworkRef;
 pub enum TrackOrder {
     Title,
     RecentlyAdded,
+    /// Only the favourites, the latest first.
+    Favourites,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -29,6 +31,7 @@ impl From<ViewKind> for rove_app::ViewKind {
             ViewKind::Tracks { order } => Self::Tracks(match order {
                 TrackOrder::Title => rove_app::TrackOrder::Title,
                 TrackOrder::RecentlyAdded => rove_app::TrackOrder::RecentlyAdded,
+                TrackOrder::Favourites => rove_app::TrackOrder::Favourites,
             }),
             ViewKind::Albums { order } => Self::Albums(match order {
                 AlbumOrder::Title => rove_app::AlbumOrder::Title,

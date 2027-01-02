@@ -15,12 +15,13 @@ use std::time::Duration;
 use rove_app::{
     DeviceInfo, Event, EventListener, FolderScan, FolderWatch, NewServer, NowPlaying, OpId,
     OutputBackend, PageAnswer, Platform, PlayFrom, PlayProblem, Playback, RateChange, Repeat, Rove,
-    SecretState, ServerInfo, Signal, Synced, SystemClock, ViewId, ViewInfo, ViewKind, Wanted,
+    SearchLimits, SearchResults, SecretState, ServerInfo, Signal, Synced, SystemClock, ViewId,
+    ViewInfo, ViewKind, Wanted,
 };
 use rove_output::DesktopOutput;
 use rove_platform::Paths;
 use rove_types::config::{AppearanceConfig, ConfigError};
-use rove_types::{RoveError, SourceId, StorageErrorKind};
+use rove_types::{ItemKey, RoveError, SourceId, StorageErrorKind};
 
 use crate::platform::{DesktopPaths, open_secret_store, start_logging};
 
@@ -290,6 +291,30 @@ impl Core {
         wanted: Wanted,
     ) -> impl Future<Output = Result<Synced, RoveError>> + 'static {
         self.rove.sync_source(op, id, wanted)
+    }
+
+    pub fn set_favourite(
+        &self,
+        item: ItemKey,
+        favourite: bool,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove.set_favourite(item, favourite)
+    }
+
+    pub fn search(
+        &self,
+        text: String,
+        limits: SearchLimits,
+    ) -> impl Future<Output = Result<SearchResults, RoveError>> + 'static {
+        self.rove
+            .run_blocking(move |rove| rove.search(&text, limits))
+    }
+
+    pub fn is_favourite(
+        &self,
+        item: ItemKey,
+    ) -> impl Future<Output = Result<bool, RoveError>> + 'static {
+        self.rove.run_blocking(move |rove| rove.is_favourite(&item))
     }
 
     pub fn remove_source(

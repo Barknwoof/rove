@@ -33,6 +33,7 @@ pub fn batch<T>(
         generation,
         albums: BTreeSet::new(),
         touched: BTreeSet::new(),
+        keep_marks: false,
     };
     let result = work(&mut batch)?;
     for album in batch.albums {
@@ -55,9 +56,15 @@ pub struct Batch<'a> {
     albums: BTreeSet<i64>,
     /// Kinds whose lists may have changed.
     touched: BTreeSet<ItemKind>,
+    keep_marks: bool,
 }
 
 impl Batch<'_> {
+    /// For a source that knows nothing of favourites and ratings: those of stored items stay.
+    pub fn keep_marks(&mut self) {
+        self.keep_marks = true;
+    }
+
     /// Adds or updates an artist and returns its row id.
     pub fn artist(&mut self, artist: &Artist, match_key: &str) -> Result<i64, DbError> {
         self.check(&artist.key, ItemKind::Artist)?;
@@ -88,7 +95,7 @@ impl Batch<'_> {
                  ON CONFLICT(source_id, remote_id) DO UPDATE SET
                    identity_id = excluded.identity_id, name = excluded.name,
                    sort_name = excluded.sort_name, artwork_id = excluded.artwork_id,
-                   starred_ms = excluded.starred_ms, rating = excluded.rating,
+                   starred_ms = iif(?10, artist.starred_ms, excluded.starred_ms), rating = iif(?10, artist.rating, excluded.rating),
                    generation = excluded.generation
                  RETURNING id",
             )?
@@ -102,7 +109,8 @@ impl Batch<'_> {
                     artwork,
                     artist.starred_ms,
                     artist.rating.map(|rating| rating.stars()),
-                    self.generation
+                    self.generation,
+                    self.keep_marks
                 ],
                 |row| row.get(0),
             )?;
@@ -148,7 +156,7 @@ impl Batch<'_> {
                    release_type = excluded.release_type, compilation = excluded.compilation,
                    label = excluded.label, track_total = excluded.track_total,
                    artwork_id = excluded.artwork_id, added_ms = excluded.added_ms,
-                   starred_ms = excluded.starred_ms, rating = excluded.rating,
+                   starred_ms = iif(?18, album.starred_ms, excluded.starred_ms), rating = iif(?18, album.rating, excluded.rating),
                    generation = excluded.generation
                  RETURNING id",
             )?
@@ -170,7 +178,8 @@ impl Batch<'_> {
                     album.added_ms,
                     album.starred_ms,
                     album.rating.map(|rating| rating.stars()),
-                    self.generation
+                    self.generation,
+                    self.keep_marks
                 ],
                 |row| row.get(0),
             )?;
@@ -263,8 +272,8 @@ impl Batch<'_> {
                    rg_track_gain = excluded.rg_track_gain, rg_track_peak = excluded.rg_track_peak,
                    rg_album_gain = excluded.rg_album_gain, rg_album_peak = excluded.rg_album_peak,
                    path = excluded.path, mtime_ms = excluded.mtime_ms,
-                   added_ms = excluded.added_ms, starred_ms = excluded.starred_ms,
-                   rating = excluded.rating, generation = excluded.generation
+                   added_ms = excluded.added_ms, starred_ms = iif(?29, track.starred_ms, excluded.starred_ms),
+                   rating = iif(?29, track.rating, excluded.rating), generation = excluded.generation
                  RETURNING id",
             )?
             .query_row(
@@ -296,7 +305,8 @@ impl Batch<'_> {
                     track.added_ms,
                     track.starred_ms,
                     track.rating.map(|rating| rating.stars()),
-                    self.generation
+                    self.generation,
+                    self.keep_marks
                 ],
                 |row| row.get(0),
             )?;
@@ -490,7 +500,7 @@ impl Batch<'_> {
     }
 }
 
-fn table_of(kind: ItemKind) -> Result<&'static str, DbError> {
+pub(super) fn table_of(kind: ItemKind) -> Result<&'static str, DbError> {
     match kind {
         ItemKind::Track | ItemKind::Album | ItemKind::Artist => Ok(kind.as_str()),
         ItemKind::Playlist | ItemKind::Genre => Err(DbError::Invalid("catalogue item kind")),

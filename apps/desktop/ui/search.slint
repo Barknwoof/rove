@@ -1,0 +1,15 @@
+import { RowData } from "components/row-list.slint";
+
+// Searching the library. The program fills it (src/screens/search.rs).
+export global Finder {
+    in-out property <string> text;
+    // Albums first, then songs.
+    in property <[RowData]> rows;
+    // What `rows` answers. Empty while nothing was looked for.
+    in property <string> answered;
+    in property <bool> failed;
+
+    // Look for `text`, also again after the library changed.
+    callback look();
+    callback play(row: int);
+}

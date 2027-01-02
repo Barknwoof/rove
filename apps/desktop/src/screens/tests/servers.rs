@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use super::subsonic::{Server, USER};
 use super::*;
-use crate::ui::{Catalogue, PlayTrouble, Player, ServerState, ServerTrouble, Servers};
+use crate::ui::{Catalogue, Finder, PlayTrouble, Player, ServerState, ServerTrouble, Servers};
 
 fn click(window: &MainWindow, label: &str) {
     ElementHandle::find_by_accessible_label(window, label)
@@ -118,4 +118,102 @@ fn a_server_without_its_login_says_what_to_do_after_a_restart() {
         servers.get_servers().row_data(0).unwrap().state,
         ServerState::Ready
     );
+}
+
+#[test]
+fn a_song_becomes_a_favourite_and_stops_being_one() {
+    let server = Server::start(&["joined/first.flac", "joined/second.flac"]);
+    let window = open();
+    add(&window, &server.url);
+    let catalogue = window.global::<Catalogue>();
+    let sections = window.global::<Sections>();
+    catalogue.invoke_changed();
+    settle();
+    sections.set_current(Section::Favourites);
+    settle();
+    assert!(has_label(&window, "No favourites yet"));
+
+    sections.set_current(Section::Songs);
+    settle();
+    let song = catalogue.get_rows().row_data(1).unwrap();
+    assert!(!song.favourite);
+    catalogue.invoke_set_favourite(song.key, true);
+    settle();
+    catalogue.invoke_changed();
+    settle();
+    assert!(catalogue.get_rows().row_data(1).unwrap().favourite);
+
+    // The row in this list is the other song's in the whole list.
+    sections.set_current(Section::Favourites);
+    settle();
+    assert_eq!(catalogue.get_rows().row_count(), 1);
+    let player = window.global::<Player>();
+    player.invoke_play_song(0);
+    settle();
+    let start = Instant::now();
+    while window
+        .core()
+        .now_playing()
+        .is_none_or(|now| now.title != "Song 1")
+    {
+        assert!(start.elapsed() < Duration::from_secs(20), "nothing plays");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(250));
+    settle();
+    assert!(player.get_favourite());
+    click(&window, "Favourite");
+    catalogue.invoke_changed();
+    settle();
+    assert!(!player.get_favourite());
+    assert!(has_label(&window, "No favourites yet"));
+    let start = Instant::now();
+    while !server.stars().is_empty() {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the server keeps the star"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_search_finds_albums_and_songs_and_plays_them() {
+    let server = Server::start(&["joined/first.flac", "joined/second.flac"]);
+    let window = open();
+    add(&window, &server.url);
+    window.global::<Catalogue>().invoke_changed();
+    settle();
+    window.global::<Sections>().set_current(Section::Search);
+    settle();
+    let finder = window.global::<Finder>();
+    let look = |text: &str| {
+        finder.set_text(text.into());
+        finder.invoke_look();
+        settle();
+        let rows = finder.get_rows();
+        rows.iter()
+            .map(|row| row.title.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(look("night")[0], "Night Drive");
+    assert_eq!(finder.get_rows().row_count(), 3, "the album and its songs");
+    assert_eq!(look("song 1"), ["Song 1"]);
+    assert!(look("nobody").is_empty());
+    assert!(has_label(&window, "Nothing found for “nobody”."));
+
+    look("night");
+    finder.invoke_play(2);
+    settle();
+    let title = finder.get_rows().row_data(2).unwrap().title;
+    let start = Instant::now();
+    while window
+        .core()
+        .now_playing()
+        .is_none_or(|now| now.title != title.as_str())
+    {
+        assert!(start.elapsed() < Duration::from_secs(20), "nothing plays");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(look("").is_empty());
 }

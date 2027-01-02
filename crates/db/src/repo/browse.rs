@@ -31,6 +31,8 @@ pub enum TrackOrder {
     Title,
     /// Newest first. Tracks without a date come last.
     RecentlyAdded,
+    /// Only the favourites, the latest first.
+    Favourites,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,17 +116,36 @@ fn track_order(order: TrackOrder) -> &'static str {
     match order {
         TrackOrder::Title => "t.sort_title, t.id",
         TrackOrder::RecentlyAdded => "t.added_ms DESC, t.id DESC",
+        TrackOrder::Favourites => "t.starred_ms DESC, t.id DESC",
+    }
+}
+
+/// Which tracks a list has, as a condition.
+fn track_filter(order: TrackOrder) -> &'static str {
+    match order {
+        TrackOrder::Title | TrackOrder::RecentlyAdded => "TRUE",
+        TrackOrder::Favourites => "t.starred_ms IS NOT NULL",
     }
 }
 
 pub fn tracks(conn: &Connection, order: TrackOrder, page: Page) -> Result<Rows<TrackRow>, DbError> {
-    paged(conn, "track t", TRACK, track_order(order), page, read_track)
+    let filter = track_filter(order);
+    paged(
+        conn,
+        "track t",
+        filter,
+        TRACK,
+        track_order(order),
+        page,
+        read_track,
+    )
 }
 
 /// The whole list that [`tracks`] pages through, in one go, for playing it.
 pub fn all_tracks(conn: &Connection, order: TrackOrder) -> Result<Vec<TrackRow>, DbError> {
     let mut query = conn.prepare_cached(&format!(
-        "{TRACK} WHERE t.source_id IN (SELECT id FROM source WHERE enabled = 1) ORDER BY {}",
+        "{TRACK} WHERE t.source_id IN (SELECT id FROM source WHERE enabled = 1) AND {} ORDER BY {}",
+        track_filter(order),
         track_order(order)
     ))?;
     Ok(query.query_map([], read_track)?.collect::<Result<_, _>>()?)
@@ -138,7 +159,7 @@ pub fn albums(conn: &Connection, order: AlbumOrder, page: Page) -> Result<Rows<A
         }
         AlbumOrder::RecentlyAdded => "a.added_ms DESC, a.id DESC",
     };
-    paged(conn, "album a", ALBUM, order, page, read_album)
+    paged(conn, "album a", "TRUE", ALBUM, order, page, read_album)
 }
 
 /// Artists by sort name.
@@ -146,6 +167,7 @@ pub fn artists(conn: &Connection, page: Page) -> Result<Rows<ArtistRow>, DbError
     paged(
         conn,
         "artist r",
+        "TRUE",
         ARTIST,
         "r.sort_name, r.id",
         page,
@@ -198,13 +220,15 @@ pub fn track_by_key(conn: &Connection, key: &ItemKey) -> Result<Option<TrackRow>
 fn paged<T>(
     conn: &Connection,
     table: &str,
+    filter: &str,
     select: &str,
     order: &str,
     page: Page,
     read: fn(&Row<'_>) -> Result<T, rusqlite::Error>,
 ) -> Result<Rows<T>, DbError> {
     let alias = table.rsplit(' ').next().unwrap_or(table);
-    let visible = format!("{alias}.source_id IN (SELECT id FROM source WHERE enabled = 1)");
+    let visible =
+        format!("{alias}.source_id IN (SELECT id FROM source WHERE enabled = 1) AND {filter}");
     let total = conn
         .prepare_cached(&format!("SELECT count(*) FROM {table} WHERE {visible}"))?
         .query_row([], |row| row.get(0))?;

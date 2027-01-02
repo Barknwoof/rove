@@ -1,7 +1,9 @@
 import { Tokens } from "../tokens.slint";
+import { Catalogue } from "../catalogue.slint";
 import { FolderState, Player, PlayTrouble, RepeatMode, SignalVerdict } from "../player.slint";
 import { ActionButton } from "action-button.slint";
 import { LevelSlider } from "level-slider.slint";
+import { Pressable } from "pressable.slint";
 import { CaptionText, DetailText, LabelText } from "text.slint";
 
 // Says what went wrong or what is going on. It takes no room when there is nothing to say.
@@ -39,6 +41,31 @@ component SignalLine inherits CaptionText {
             : Player.verdict == SignalVerdict.output-unknown ? @tr("unchanged by Rove; the system may change it")
             : Player.verdict == SignalVerdict.altered ? @tr("lossless file, changed by Rove")
             : @tr("lossy file"));
+}
+
+// Makes the track a favourite, or not.
+component HeartButton inherits Pressable {
+    width: Tokens.size-control;
+    height: Tokens.size-control;
+
+    accessible-role: button;
+    accessible-label: @tr("Favourite");
+    accessible-checkable: true;
+    accessible-checked: Player.favourite;
+    accessible-action-default => { root.activated(); }
+    activated => { Catalogue.set-favourite(Player.playing-key, !Player.favourite); }
+
+    Rectangle {
+        border-radius: Tokens.radius-control;
+        background: root.pressed ? Tokens.surface-pressed : root.has-hover ? Tokens.surface-hover : transparent;
+        Image {
+            width: Tokens.icon-md;
+            height: Tokens.icon-md;
+            source: Player.favourite ? @image-url("../../../../design/icons/favourites-filled.svg")
+                : @image-url("../../../../design/icons/favourites.svg");
+            colorize: Player.favourite ? Tokens.accent : Tokens.text-secondary;
+        }
+    }
 }
 
 // How far the track is, and moving in it.
@@ -105,6 +132,10 @@ export component PlayerBar inherits VerticalLayout {
                 preferred-width: 0px;
                 LabelText { text: Player.title; strong: true; }
                 DetailText { text: Player.artist; }
+            }
+            VerticalLayout {
+                alignment: center;
+                HeartButton { }
             }
             VerticalLayout {
                 alignment: center;

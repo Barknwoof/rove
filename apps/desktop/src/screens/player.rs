@@ -10,9 +10,12 @@ use rove_app::{
 use slint::{ComponentHandle as _, ModelRc, Timer, TimerMode, VecModel, Weak};
 
 use super::Spawn;
-use super::rows::{duration, track_key};
+use super::library::song_order;
+use super::rows::{duration, track_key, track_of};
 use crate::core::Core;
-use crate::ui::{Choice, FolderState, MainWindow, PlayTrouble, Player, RepeatMode, SignalVerdict};
+use crate::ui::{
+    Choice, FolderState, MainWindow, PlayTrouble, Player, RepeatMode, Sections, SignalVerdict,
+};
 
 /// How often the bar is brought up to date.
 const TICK: Duration = Duration::from_millis(200);
@@ -30,8 +33,12 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Timer {
     player.on_add_folder(move || add_folder(&weak, &shared, spawn));
 
     let shared = Rc::clone(core);
+    let weak = window.as_weak();
     player.on_play_song(move |row| {
-        let order = TrackOrder::Title;
+        let section = weak
+            .upgrade()
+            .map(|window| window.global::<Sections>().get_current());
+        let order = section.and_then(song_order).unwrap_or(TrackOrder::Title);
         if let Ok(row) = u32::try_from(row) {
             play(&shared, spawn, PlayFrom::Songs { order, row });
         }
@@ -79,7 +86,11 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Timer {
     timer.start(TimerMode::Repeated, TICK, move || {
         if let Some(window) = weak.upgrade() {
             let player = window.global::<Player>();
+            let before = player.get_playing_key();
             show(&player, &shared);
+            if player.get_playing_key() != before {
+                show_favourite(&window, &shared, spawn);
+            }
             let waiting = shared
                 .now_playing()
                 .is_some_and(|now| now.waiting && !now.paused);
@@ -98,6 +109,7 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Timer {
     });
     // What the last run left, without waiting for the first tick.
     show(&window.global::<Player>(), core);
+    show_favourite(window, core, spawn);
     timer
 }
 
@@ -295,7 +307,7 @@ fn rescan(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
     }));
 }
 
-fn play(core: &Rc<Core>, spawn: Spawn, from: PlayFrom) {
+pub(super) fn play(core: &Rc<Core>, spawn: Spawn, from: PlayFrom) {
     let asked = core.play(from);
     spawn(Box::pin(async move {
         if let Err(error) = asked.await {
@@ -345,6 +357,28 @@ fn show(player: &Player<'_>, core: &Core) {
     player.set_trouble_track(track.into());
 }
 
+/// Whether what is playing is a favourite. To be asked after a change of the track or the library.
+pub(super) fn show_favourite(window: &MainWindow, core: &Core, spawn: Spawn) {
+    let player = window.global::<Player>();
+    let key = player.get_playing_key();
+    let Some(track) = track_of(&key) else {
+        player.set_favourite(false);
+        return;
+    };
+    let asked = core.is_favourite(track);
+    let window = window.as_weak();
+    spawn(Box::pin(async move {
+        let (answer, Some(window)) = (asked.await, window.upgrade()) else {
+            return;
+        };
+        let player = window.global::<Player>();
+        // Another track may have begun meanwhile.
+        if player.get_playing_key() == key {
+            player.set_favourite(answer.unwrap_or(false));
+        }
+    }));
+}
+
 /// `44.1 kHz`
 fn kilohertz(hz: u32) -> String {
     format!("{} kHz", f64::from(hz) / 1000.0)
@@ -355,14 +389,12 @@ fn show_signal(player: &Player<'_>, signal: Option<Signal>) {
         player.set_verdict(SignalVerdict::None);
         return;
     };
-    let mut source = signal.codec.to_uppercase();
-    if let Some(bits) = signal.bit_depth {
-        source = format!("{source} · {bits}-bit");
-    }
-    if let Some(rate) = signal.sample_rate_hz {
-        source = format!("{source} · {}", kilohertz(rate));
-    }
-    player.set_source(source.into());
+    // A server does not always say which codec a file has.
+    let codec = Some(signal.codec.to_uppercase()).filter(|codec| !codec.is_empty());
+    let bits = signal.bit_depth.map(|bits| format!("{bits}-bit"));
+    let rate = signal.sample_rate_hz.map(kilohertz);
+    let source: Vec<_> = [codec, bits, rate].into_iter().flatten().collect();
+    player.set_source(source.join(" · ").into());
     player.set_device(signal.device.into());
     let (mut to, mut volume, mut bits, mut remixed) = (String::new(), false, 0, false);
     for change in &signal.path.changes {

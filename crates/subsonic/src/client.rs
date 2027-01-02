@@ -122,7 +122,7 @@ impl Client {
         Ok(server)
     }
 
-    /// Calls an endpoint that only reads.
+    /// Calls an endpoint that only reads, or sets something to a value. It may be repeated.
     pub(crate) async fn call(
         &self,
         endpoint: &str,
@@ -130,6 +130,17 @@ impl Client {
     ) -> Result<Reply, ProviderError> {
         let form = supports_form(&self.server().await?.capabilities.extensions);
         let request = self.request(endpoint, parameters, Some(form))?;
+        self.noted(self.fetch(request).await)
+    }
+
+    /// Calls an endpoint that adds something. It is never repeated.
+    pub(crate) async fn add(
+        &self,
+        endpoint: &str,
+        parameters: Parameters<'_>,
+    ) -> Result<Reply, ProviderError> {
+        let form = supports_form(&self.server().await?.capabilities.extensions);
+        let request = self.request(endpoint, parameters, Some(form))?.once();
         self.noted(self.fetch(request).await)
     }
 

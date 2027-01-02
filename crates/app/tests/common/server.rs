@@ -1,7 +1,7 @@
 //! A small Subsonic server with real sound in it. Each test file uses only part of it.
 #![allow(dead_code)]
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
@@ -23,6 +23,8 @@ struct State {
     sign_ins: AtomicUsize,
     /// The title and the file of each song.
     songs: Mutex<Vec<(String, Vec<u8>)>>,
+    /// The songs, albums and artists that are favourites there.
+    stars: Mutex<BTreeSet<String>>,
     /// Where each request for a song began.
     streams: Mutex<Vec<u64>>,
 }
@@ -86,6 +88,10 @@ impl Server {
 
     pub fn drop_last_song(&self) {
         self.state.songs.lock().unwrap().pop();
+    }
+
+    pub fn stars(&self) -> Vec<String> {
+        self.state.stars.lock().unwrap().iter().cloned().collect()
     }
 
     pub fn streams(&self) -> Vec<u64> {
@@ -159,12 +165,25 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
             state.sign_ins.fetch_add(1, Ordering::SeqCst);
             json!({})
         }
+        "star" | "unstar" if !state.refuses.load(Ordering::SeqCst) => {
+            let id = value("id").to_owned();
+            let mut stars = state.stars.lock().unwrap();
+            if endpoint == "star" {
+                stars.insert(id);
+            } else {
+                stars.remove(&id);
+            }
+            json!({})
+        }
         "search3" => {
             let all: Vec<Value> = songs
                 .iter()
                 .enumerate()
                 .map(|(at, (title, file))| {
-                    json!({"id": format!("so{at}"), "isDir": false, "title": title, "album": "Night Drive",
+                    let id = format!("so{at}");
+                    let starred = state.stars.lock().unwrap().contains(&id);
+                    let starred = starred.then_some("2027-01-02T09:00:00Z");
+                    json!({"id": id, "starred": starred, "isDir": false, "title": title, "album": "Night Drive",
                         "albumId": "al1", "artist": "Mara Voss", "artistId": "ar1", "track": at + 1,
                         "size": file.len(), "suffix": "flac", "contentType": "audio/flac", "duration": 1,
                         "samplingRate": 44100, "bitDepth": 16, "channelCount": 2})

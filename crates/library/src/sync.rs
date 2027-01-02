@@ -9,6 +9,8 @@ use rove_db::{DbError, WriteTx};
 use rove_provider::{ChangeBatch, Cursor, ScanKind};
 use rove_types::{Item, ItemKind, Redacted, SourceId};
 
+use crate::pending;
+
 /// The sync scope of a source's tracks, albums and artists.
 pub const CATALOGUE: &str = "catalogue";
 
@@ -83,6 +85,7 @@ pub fn store(
         }
         Ok(())
     })?;
+    pending::keep(tx, source)?;
     sync_state::save_cursor(tx, source, CATALOGUE, &batch.next.0)?;
     if !batch.more {
         sync_state::finish(tx, source, CATALOGUE, now_ms)?;
@@ -90,7 +93,8 @@ pub fn store(
     Ok(())
 }
 
-/// Makes the catalogue of `source` exactly these items.
+/// Makes the catalogue of `source` exactly these items. It is for files, which say nothing about favourites and ratings,
+/// so those stay.
 pub fn replace(
     tx: &WriteTx<'_>,
     source: &SourceId,
@@ -99,6 +103,7 @@ pub fn replace(
 ) -> Result<(), DbError> {
     let generation = sync_state::start_full(tx, source, CATALOGUE)?;
     catalogue::batch(tx, source, generation, |rows| {
+        rows.keep_marks();
         write_items(rows, items)?;
         remove_unseen(rows)
     })?;
