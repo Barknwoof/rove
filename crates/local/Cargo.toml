@@ -12,5 +12,9 @@ workspace = true
 rove-types = { workspace = true }
 symphonia = { version = "0.6.1", default-features = false, features = ["aac", "alac", "flac", "id3v2", "isomp4", "mp3", "ogg", "pcm", "vorbis", "wav"] }
 
+# Phones do not watch folders: their systems announce new media in their own ways.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+notify = "9"
+
 [dev-dependencies]
 tempfile = { workspace = true }

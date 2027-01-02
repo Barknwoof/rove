@@ -15,6 +15,8 @@ mod providers;
 mod session;
 mod sources;
 mod views;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod watching;
 
 pub use credentials::SecretState;
 pub use events::{Event, EventListener, LIBRARY_EVENT_INTERVAL, LibraryChange, OperationOutcome};
@@ -32,6 +34,8 @@ pub use rove_provider::Capabilities;
 pub use session::{Platform, Rove, SystemClock, VersionInfo};
 pub use sources::{CredentialCleanup, NewSource, SourceInfo};
 pub use views::{MAX_PAGE, PageAnswer, ViewId, ViewInfo, ViewKind, ViewPage, ViewRows};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub use watching::FolderWatch;
 
 use rove_types::{Redacted, RoveError, StorageErrorKind};
 

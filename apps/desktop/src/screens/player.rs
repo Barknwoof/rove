@@ -108,6 +108,7 @@ fn add_folder(window: &Weak<MainWindow>, core: &Rc<Core>, spawn: Spawn) {
             window.global::<Player>().set_folder(FolderState::Reading);
         }
         let read = core.add_music_folder(folder).await;
+        watch(&core).await;
         let Some(window) = window.upgrade() else {
             return;
         };
@@ -178,14 +179,23 @@ fn devices(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
     }));
 }
 
+async fn watch(core: &Core) {
+    if let Err(error) = core.watch_folders().await {
+        tracing::warn!(%error, "the folders are not watched");
+    }
+}
+
 /// Reads the folders again, so that what changed while the program was closed is shown.
 fn rescan(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) {
     let player = window.global::<Player>();
     player.set_folder(FolderState::Reading);
     let read = core.rescan_music_folders();
     let window = window.as_weak();
+    let core = Rc::clone(core);
     spawn(Box::pin(async move {
         let read = read.await;
+        // Also after a failure, which may be of one folder among several.
+        watch(&core).await;
         let Some(window) = window.upgrade() else {
             return;
         };
