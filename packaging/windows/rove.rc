@@ -1,0 +1,30 @@
+// The icon and the version that Windows shows for rove.exe. build.ps1 passes the numbers.
+#include <winver.h>
+#define TEXT_OF(x) #x
+#define VERSION_TEXT(a, b, c, d) TEXT_OF(a) "." TEXT_OF(b) "." TEXT_OF(c) "." TEXT_OF(d)
+
+1 ICON "..\\icon\\rove.ico"
+
+1 VERSIONINFO
+FILEVERSION MAJOR, MINOR, PATCH, BUILD
+PRODUCTVERSION MAJOR, MINOR, PATCH, BUILD
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Rove"
+            VALUE "FileVersion", VERSION_TEXT(MAJOR, MINOR, PATCH, BUILD)
+            VALUE "InternalName", "rove"
+            VALUE "OriginalFilename", "rove.exe"
+            VALUE "ProductName", "Rove"
+            VALUE "ProductVersion", VERSION_TEXT(MAJOR, MINOR, PATCH, BUILD)
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -1,0 +1,8 @@
+<!-- Provisional and original, like the Android launcher icon: a blank sleeve with a record coming out of it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="84 84 856 856">
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#0E1011"/>
+  <g transform="translate(512 512) scale(11.44) translate(-56.5 -54)">
+    <path fill="#F2F4F5" d="M32 38h32v32h-32z"/>
+    <path fill="#F48B6A" d="M67 40a14 14 0 0 1 0 28z"/>
+  </g>
+</svg>

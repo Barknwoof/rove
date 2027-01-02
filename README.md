@@ -10,6 +10,7 @@ Besides Rust and a C compiler, the build needs [CMake](https://cmake.org/downloa
 
 | Document | What it covers |
 |---|---|
+| [INSTALLING](docs/INSTALLING.md) | Unsigned test builds for macOS, Windows and Linux |
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | Crates, provider contract, audio engine, database |
 | [DEVELOPMENT_ROADMAP](docs/DEVELOPMENT_ROADMAP.md) | Ten phases with exit tests, and the risk register |
 | [TECHNICAL_DECISIONS](docs/TECHNICAL_DECISIONS.md) | What was chosen and why |
