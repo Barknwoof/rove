@@ -1,0 +1,18 @@
+Third-party software in Rove
+============================
+
+Rove contains the software listed here, each under the licence shown. Where a licence asks for the source of the
+software, as the MPL-2.0 does, the address of each package leads to it. Rove uses all of it unmodified.
+
+{{#each licenses}}
+--------------------------------------------------------------------------------
+{{{name}}} ({{{id}}})
+
+Used by:
+{{#each used_by}}
+  {{{crate.name}}} {{{crate.version}}}  {{#if crate.repository}}{{{crate.repository}}}{{else}}https://crates.io/crates/{{{crate.name}}}{{/if}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

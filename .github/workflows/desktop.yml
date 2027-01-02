@@ -1,0 +1,188 @@
+name: Desktop packages
+
+# Test builds only. Nothing here publishes a release: see docs/INSTALLING.md.
+on:
+  schedule:
+    - cron: "41 18 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - packaging/**
+      - .github/workflows/desktop.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    # Git Bash on Windows. GitHub adds `-eo pipefail`.
+    shell: bash
+
+jobs:
+  notices:
+    name: Licence notices
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck packaging/*.sh packaging/*/*.sh
+      - run: rustup toolchain install
+      # Also keeps ~/.cargo/bin, so cargo-about is built only when its version changes.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo install cargo-about --locked --version 0.9.3
+      - run: packaging/notices/generate.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notices
+          path: target/notices
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    name: Build for ${{ matrix.name }}
+    needs: notices
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            build: packaging/macos/build.sh
+          - name: Windows
+            os: windows-latest
+            build: pwsh packaging/windows/build.ps1
+          # The oldest Linux offered, because its C library is the oldest one the packages work with.
+          - name: Linux
+            os: ubuntu-22.04
+            build: packaging/linux/build.sh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The build number is the number of commits.
+          fetch-depth: 0
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install what the desktop app links, and rpm
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libasound2-dev pkg-config dpkg-dev rpm
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: notices
+          path: target/notices
+      - run: ${{ matrix.build }}
+      - name: Checksums
+        working-directory: target/packages
+        run: |
+          if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
+          "${sum[@]}" ./* | tee "$RUNNER_TEMP/sums.txt"
+          mv "$RUNNER_TEMP/sums.txt" SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rove-${{ matrix.name }}-unsigned
+          path: target/packages
+          if-no-files-found: error
+          retention-days: 30
+
+  check-linux:
+    name: Install on ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "ubuntu:22.04", type: deb }
+          - { image: "ubuntu:26.04", type: deb }
+          - { image: "debian:12", type: deb }
+          - { image: "fedora:latest", type: rpm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rove-Linux-unsigned
+          path: packages
+      - run: |
+          mkdir shots
+          docker run --rm --volume "$PWD:/rove" --workdir /rove "$IMAGE" \
+            bash -c "packaging/linux/check.sh packages/*.$TYPE shots"
+          sudo chown -R "$USER" shots
+        env:
+          IMAGE: ${{ matrix.image }}
+          TYPE: ${{ matrix.type }}
+      - name: Name the screenshot after the system
+        id: name
+        run: echo "system=$(tr ':' '-' <<<"$IMAGE")" >> "$GITHUB_OUTPUT"
+        env:
+          IMAGE: ${{ matrix.image }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshot-${{ steps.name.outputs.system }}
+          path: shots
+          retention-days: 7
+
+  check-macos:
+    name: Install on ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rove-macOS-unsigned
+          path: packages
+      - run: mkdir shots && packaging/macos/check.sh packages/*.dmg shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshot-${{ matrix.os }}
+          path: shots
+          retention-days: 7
+
+  check-windows:
+    name: Install on ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The second runs the same Intel program on an ARM computer.
+        os: [windows-latest, windows-11-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rove-Windows-unsigned
+          path: packages
+      - run: mkdir shots && pwsh packaging/windows/check.ps1 packages/*setup.exe shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshot-${{ matrix.os }}
+          path: shots
+          retention-days: 7

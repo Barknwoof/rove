@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Rove
+GenericName=Music Player
+Comment=Play your own music, from this computer or your own server
+Exec=rove
+Icon=app.rove.Rove
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;flac;navidrome;subsonic;
+StartupWMClass=app.rove.Rove

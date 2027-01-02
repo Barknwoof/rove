@@ -1,0 +1,16 @@
+Rove for Linux, unsigned test build
+
+To try it, run bin/rove in this folder.
+
+To add it to the menu for your user alone, copy the two folders into ~/.local:
+    cp -r bin share ~/.local/
+Most systems look for programs in ~/.local/bin after the next login.
+
+To remove it again:
+    rm ~/.local/bin/rove ~/.local/share/applications/app.rove.Rove.desktop
+    rm ~/.local/share/icons/hicolor/*/apps/app.rove.Rove.*
+    rm -r ~/.local/share/doc/rove
+Your library and settings are in ~/.local/share/rove and stay there.
+
+It needs the C library 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36), ALSA, fontconfig, and the X11 or Wayland
+libraries of a normal desktop. Logins for servers are kept by GNOME Keyring, KWallet or another Secret Service.
