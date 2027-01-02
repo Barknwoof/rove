@@ -28,6 +28,8 @@ song 1.flac flac "First Light" "Mara Voss" "Night Drive" 1
 song 2.flac flac "Exit 9" "Mara Voss" "Night Drive" 2
 song 3.mp3 libmp3lame "Ünï 曲 & more" "Kōji" "B Sides" 1
 song 4.opus libopus "Slow" "Kōji" "B Sides" 2
+docker run --rm --user "$(id -u):$(id -g)" --volume "$work/music:/music" --entrypoint ffmpeg "$image" \
+  -v error -f lavfi -i "color=red:size=300x300" -frames:v 1 /music/cover.jpg
 
 docker run --detach --name "$name" --user "$(id -u):$(id -g)" --publish "127.0.0.1:$port:4533" \
   --volume "$work/music:/music:ro" --volume "$work/data:/data" \
