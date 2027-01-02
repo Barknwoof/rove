@@ -13,6 +13,7 @@ mod gate;
 mod library;
 mod operations;
 mod playback;
+mod playlists;
 mod providers;
 mod servers;
 mod session;
@@ -34,6 +35,7 @@ pub use rove_audio::{
 };
 /// The rows that views return, and their orders.
 pub use rove_db::repo::browse::{AlbumOrder, AlbumRow, ArtistRow, TrackOrder, TrackRow};
+pub use rove_db::repo::playlists::PlaylistRow;
 pub use rove_db::search::{Limits as SearchLimits, Results as SearchResults};
 pub use rove_library::sync::{Synced, Wanted};
 pub use rove_provider::Capabilities;

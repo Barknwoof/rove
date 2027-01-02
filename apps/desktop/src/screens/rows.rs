@@ -3,9 +3,11 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-use rove_app::{AlbumRow, ArtistRow, PageAnswer, TrackRow, ViewId, ViewInfo, ViewRows};
+use rove_app::{
+    AlbumRow, ArtistRow, PageAnswer, PlaylistRow, TrackRow, ViewId, ViewInfo, ViewRows,
+};
 use rove_types::{ArtworkRef, ItemKey, ItemKind, RoveError, SourceId};
-use slint::{Image, Model, ModelNotify, ModelTracker};
+use slint::{Image, Model, ModelNotify, ModelTracker, SharedString};
 
 use super::Spawn;
 use super::covers::Covers;
@@ -44,6 +46,12 @@ impl PagedRows {
             report: Box::new(report),
             me: me.clone(),
         })
+    }
+
+    /// The row's id in the library and its title. `None` while it is being read.
+    pub fn named(&self, row: u32) -> Option<(i64, SharedString)> {
+        let row = self.pages.borrow_mut().row(row)?;
+        Some((row.id, row.data.title))
     }
 
     /// The library changed. What is visible is read again; until then the old rows stay.
@@ -154,6 +162,7 @@ impl Model for PagedRows {
 /// A row and the name of its cover.
 #[derive(Clone)]
 pub(super) struct Row {
+    id: i64,
     data: RowData,
     artwork: Option<ArtworkRef>,
 }
@@ -202,6 +211,7 @@ fn row_data(rows: ViewRows) -> Vec<Row> {
         ViewRows::Tracks(rows) => rows.into_iter().map(track).collect(),
         ViewRows::Albums(rows) => rows.into_iter().map(album).collect(),
         ViewRows::Artists(rows) => rows.into_iter().map(artist).collect(),
+        ViewRows::Playlists(rows) => rows.into_iter().map(playlist).collect(),
     }
 }
 
@@ -214,10 +224,11 @@ pub(super) fn track(row: TrackRow) -> Row {
         album: row.album_title.unwrap_or_default().into(),
         trailing: duration(row.duration_ms).into(),
         favourite: row.starred_ms.is_some(),
-        is_album: false,
         cover: Image::default(),
+        ..RowData::default()
     };
     Row {
+        id: row.id,
         data,
         artwork: row.artwork,
     }
@@ -246,6 +257,22 @@ pub(super) fn album(row: AlbumRow) -> Row {
         ..RowData::default()
     };
     Row {
+        id: row.id,
+        data,
+        artwork: row.artwork,
+    }
+}
+
+fn playlist(row: PlaylistRow) -> Row {
+    let data = RowData {
+        loaded: true,
+        title: row.name.into(),
+        is_playlist: true,
+        songs: i32::try_from(row.track_count).unwrap_or(i32::MAX),
+        ..RowData::default()
+    };
+    Row {
+        id: row.id,
         data,
         artwork: row.artwork,
     }
@@ -259,6 +286,7 @@ fn artist(row: ArtistRow) -> Row {
     };
     // The list of artists shows none.
     Row {
+        id: row.id,
         data,
         artwork: None,
     }

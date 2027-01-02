@@ -58,6 +58,7 @@ impl Rove {
                 tracks: before.tracks != after.tracks,
                 albums: before.albums != after.albums,
                 artists: before.artists != after.artists,
+                playlists: before.playlists != after.playlists,
             };
             Ok((result, change))
         })?;

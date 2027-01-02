@@ -23,6 +23,7 @@ pub struct Synced {
     pub tracks: usize,
     pub albums: usize,
     pub artists: usize,
+    pub playlists: usize,
 }
 
 impl Synced {

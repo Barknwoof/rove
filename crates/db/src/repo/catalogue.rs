@@ -400,21 +400,7 @@ impl Batch<'_> {
     }
 
     fn artwork(&self, artwork: Option<&ArtworkRef>) -> Result<Option<i64>, DbError> {
-        let Some(artwork) = artwork.filter(|artwork| artwork.source == *self.source) else {
-            return Ok(None);
-        };
-        // The empty update makes RETURNING give the id of an existing row too.
-        let id = self
-            .tx
-            .prepare_cached(
-                "INSERT INTO artwork(origin, origin_ref) VALUES (?1, ?2)
-                 ON CONFLICT(origin, origin_ref) DO UPDATE SET origin = origin RETURNING id",
-            )?
-            .query_row(
-                params![sources::artwork_origin(self.source), &*artwork.remote_id],
-                |row| row.get(0),
-            )?;
-        Ok(Some(id))
+        artwork_row(self.tx, self.source, artwork)
     }
 
     fn stored_album(&self, key: &ItemKey) -> Result<Option<(i64, String)>, DbError> {
@@ -505,4 +491,26 @@ pub(super) fn table_of(kind: ItemKind) -> Result<&'static str, DbError> {
         ItemKind::Track | ItemKind::Album | ItemKind::Artist => Ok(kind.as_str()),
         ItemKind::Playlist | ItemKind::Genre => Err(DbError::Invalid("catalogue item kind")),
     }
+}
+
+/// The row that names an image of this source, made if there is none.
+pub(super) fn artwork_row(
+    tx: &WriteTx<'_>,
+    source: &SourceId,
+    artwork: Option<&ArtworkRef>,
+) -> Result<Option<i64>, DbError> {
+    let Some(artwork) = artwork.filter(|artwork| artwork.source == *source) else {
+        return Ok(None);
+    };
+    // The empty update makes RETURNING give the id of an existing row too.
+    let id = tx
+        .prepare_cached(
+            "INSERT INTO artwork(origin, origin_ref) VALUES (?1, ?2)
+             ON CONFLICT(origin, origin_ref) DO UPDATE SET origin = origin RETURNING id",
+        )?
+        .query_row(
+            params![sources::artwork_origin(source), &*artwork.remote_id],
+            |row| row.get(0),
+        )?;
+    Ok(Some(id))
 }

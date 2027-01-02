@@ -22,7 +22,7 @@ component EmptyScreen inherits Page {
             : root.not-built ? @tr("Not ready yet")
             : root.info.empty-title;
         body: Catalogue.failed ? @tr("Your music is still there. Go to another section and come back to try again.")
-            : root.not-built ? @tr("This early version shows your music under Albums, Artists, Songs, Favourites and Recently added.")
+            : root.not-built ? @tr("This early version shows your music under Albums, Artists, Songs, Playlists, Favourites and Recently added.")
             : Catalogue.has-music && root.info.section == Section.favourites ? root.info.empty-body + " " + @tr("Use the heart beside a song.")
             : Catalogue.has-sources ? root.info.empty-body + " " + @tr("Your music sources have not brought any yet.")
             : root.info.empty-body + " " + @tr("Add a folder with music files, or a server.");
@@ -44,34 +44,55 @@ component EmptyScreen inherits Page {
 component ListScreen {
     in property <SectionInfo> info;
     private property <int> count: Catalogue.rows.length;
+    private property <string> title: Catalogue.inside ? Catalogue.inside-title : root.info.title;
+    private property <bool> inside: Catalogue.inside;
+    // The playlist that was opened, to come back to it.
+    private property <int> opened: -1;
+    changed inside => { list.start-at(root.inside ? -1 : root.opened); }
+    private property <bool> songs: Catalogue.inside || Catalogue.lists-songs(root.info.section);
 
     accessible-role: main;
-    accessible-label: root.info.title;
+    accessible-label: root.title;
 
     VerticalLayout {
         VerticalLayout {
             padding: Tokens.spacing-page;
             padding-bottom: Tokens.spacing-xl;
             spacing: Tokens.spacing-sm;
-            DisplayText { text: root.info.title; }
+            if Catalogue.inside: HorizontalLayout {
+                alignment: start;
+                ActionButton {
+                    label: @tr("Back to {0}", root.info.title);
+                    activated => { Catalogue.show(root.info.section); }
+                }
+            }
+            DisplayText { text: root.title; }
             CaptionText {
                 color: Catalogue.failed ? Tokens.text-error : Tokens.text-secondary;
                 text: Catalogue.failed ? @tr("Some of this list could not be read. Scroll to try again.")
-                    : Catalogue.lists-songs(root.info.section) ? @tr("{n} song" | "{n} songs" % root.count)
+                    : root.songs ? @tr("{n} song" | "{n} songs" % root.count)
                     : root.info.section == Section.albums ? @tr("{n} album" | "{n} albums" % root.count)
+                    : root.info.section == Section.playlists ? @tr("{n} playlist" | "{n} playlists" % root.count)
                     : @tr("{n} artist" | "{n} artists" % root.count);
             }
         }
         Rectangle {
             list := RowList {
-                label: root.info.title;
+                label: root.title;
                 rows: Catalogue.rows;
                 playing-key: Player.playing-key;
                 has-second-line: root.info.section != Section.artists;
-                has-album: Catalogue.lists-songs(root.info.section);
+                has-album: root.songs;
+                can-leave: Catalogue.inside;
+                left => { Catalogue.show(root.info.section); }
                 favourite-chosen(key, favourite) => { Catalogue.set-favourite(key, favourite); }
                 activated => {
-                    if (Catalogue.lists-songs(root.info.section)) {
+                    if (Catalogue.inside) {
+                        Catalogue.play-inside(self.current);
+                    } else if (root.info.section == Section.playlists) {
+                        root.opened = self.current;
+                        Catalogue.open(self.current);
+                    } else if (Catalogue.lists-songs(root.info.section)) {
                         Player.play-song(self.current);
                     } else if (root.info.section == Section.albums) {
                         Player.play-album(self.current);
@@ -92,14 +113,15 @@ component ListScreen {
 export component LibraryScreen {
     in property <SectionInfo> info;
     // Until its list is open, a section shows its title alone, never the rows of another section.
+    private property <bool> filled: Catalogue.has-list(root.info.section) && (Catalogue.rows.length > 0 || Catalogue.inside);
     private property <bool> open: !Catalogue.has-list(root.info.section) || Catalogue.listed == root.info.section;
 
-    if root.open && Catalogue.has-list(root.info.section) && Catalogue.rows.length > 0: ListScreen {
+    if root.open && root.filled: ListScreen {
         info: root.info;
         width: 100%;
         height: 100%;
     }
-    if root.open && !(Catalogue.has-list(root.info.section) && Catalogue.rows.length > 0): EmptyScreen {
+    if root.open && !root.filled: EmptyScreen {
         info: root.info;
         width: 100%;
         height: 100%;

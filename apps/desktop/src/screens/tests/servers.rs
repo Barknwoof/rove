@@ -238,3 +238,52 @@ fn covers_come_from_the_server_once_their_rows_are_shown() {
         assert!(start.elapsed() < Duration::from_secs(20), "no cover");
     }
 }
+
+#[test]
+fn a_playlist_opens_plays_and_closes() {
+    let server = Server::start(&["joined/first.flac", "joined/second.flac"]);
+    server.add_playlist("Night", &[1, 0, 1]);
+    server.add_playlist("Zero", &[]);
+    let window = open();
+    add(&window, &server.url);
+    let catalogue = window.global::<Catalogue>();
+    catalogue.invoke_changed();
+    window.global::<Sections>().set_current(Section::Playlists);
+    settle();
+    assert!(has_label(&window, "2 playlists"));
+    // The rows are read once they are shown.
+    settle();
+    let titles = || {
+        let rows = catalogue.get_rows();
+        let _ = rows.iter().count();
+        settle();
+        rows.iter()
+            .map(|row| row.title.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(titles(), ["Night", "Zero"]);
+    click(&window, "Night, 3 songs");
+    assert!(has_label(&window, "Back to Playlists"));
+    assert_eq!(catalogue.get_inside_title(), "Night");
+    assert_eq!(titles(), ["Song 1", "Song 0", "Song 1"]);
+
+    catalogue.invoke_play_inside(1);
+    settle();
+    let start = Instant::now();
+    while window
+        .core()
+        .now_playing()
+        .is_none_or(|now| now.title != "Song 0")
+    {
+        assert!(start.elapsed() < Duration::from_secs(20), "nothing plays");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    click(&window, "Back to Playlists");
+    assert_eq!(titles(), ["Night", "Zero"]);
+    click(&window, "Zero, 0 songs");
+    assert!(has_label(&window, "0 songs"));
+    // Choosing the section that is open also leads back.
+    click(&window, "Playlists");
+    assert!(!catalogue.get_inside());
+}

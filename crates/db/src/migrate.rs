@@ -13,7 +13,10 @@ use crate::error::DbError;
 use crate::open::create_private;
 
 /// Migration `n` is at index `n - 1`. Released files never change.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_init.sql"),
+    include_str!("../migrations/0002_playlists.sql"),
+];
 
 /// The version this build writes, and the newest it can open.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -144,7 +147,7 @@ mod tests {
     #[test]
     fn a_failed_upgrade_keeps_the_old_data_and_a_backup() {
         let (_folder, path, mut conn) = file();
-        run(&mut conn, &path).unwrap();
+        apply(&mut conn, &path, &MIGRATIONS[..1]).unwrap();
         conn.execute("INSERT INTO setting VALUES ('k', 'v')", [])
             .unwrap();
 
@@ -185,7 +188,7 @@ mod tests {
     #[test]
     fn a_migration_that_breaks_references_is_rolled_back() {
         let (_folder, path, mut conn) = file();
-        run(&mut conn, &path).unwrap();
+        apply(&mut conn, &path, &MIGRATIONS[..1]).unwrap();
         let bad = "INSERT INTO sync_state(source_id, scope) VALUES (99, 'x');";
         let result = apply(&mut conn, &path, &[MIGRATIONS[0], bad]);
         assert!(matches!(

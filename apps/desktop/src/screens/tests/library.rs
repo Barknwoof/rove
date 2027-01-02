@@ -91,7 +91,7 @@ fn empty_states_follow_the_library() {
     library_changed(&window);
     assert!(has_label(&window, "3 songs"));
     assert_eq!(rows(&window).len(), 3);
-    go(&window, Section::Playlists);
+    go(&window, Section::Genres);
     assert!(has_label(&window, "Not ready yet"));
 
     go(&window, Section::Songs);

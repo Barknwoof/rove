@@ -20,9 +20,18 @@ pub enum AlbumOrder {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ViewKind {
-    Tracks { order: TrackOrder },
-    Albums { order: AlbumOrder },
+    Tracks {
+        order: TrackOrder,
+    },
+    Albums {
+        order: AlbumOrder,
+    },
     Artists,
+    Playlists,
+    /// What is in a playlist, in its order.
+    PlaylistTracks {
+        id: i64,
+    },
 }
 
 impl From<ViewKind> for rove_app::ViewKind {
@@ -39,6 +48,8 @@ impl From<ViewKind> for rove_app::ViewKind {
                 AlbumOrder::RecentlyAdded => rove_app::AlbumOrder::RecentlyAdded,
             }),
             ViewKind::Artists => Self::Artists,
+            ViewKind::Playlists => Self::Playlists,
+            ViewKind::PlaylistTracks { id } => Self::PlaylistTracks(id),
         }
     }
 }
@@ -79,6 +90,7 @@ pub enum ViewRows {
     Tracks { rows: Vec<TrackRow> },
     Albums { rows: Vec<AlbumRow> },
     Artists { rows: Vec<ArtistRow> },
+    Playlists { rows: Vec<PlaylistRow> },
 }
 
 /// Which image to ask a source for.
@@ -136,6 +148,19 @@ pub struct ArtistRow {
     pub starred_ms: Option<i64>,
     /// 1 to 5.
     pub rating: Option<u8>,
+    pub artwork: Option<Artwork>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PlaylistRow {
+    pub id: i64,
+    pub key: String,
+    pub name: String,
+    pub comment: Option<String>,
+    /// Those that are in the library.
+    pub track_count: u32,
+    /// False when this account may not change it.
+    pub editable: bool,
     pub artwork: Option<Artwork>,
 }
 
@@ -202,6 +227,20 @@ impl From<rove_app::ArtistRow> for ArtistRow {
     }
 }
 
+impl From<rove_app::PlaylistRow> for PlaylistRow {
+    fn from(row: rove_app::PlaylistRow) -> Self {
+        Self {
+            id: row.id,
+            key: row.key.into(),
+            name: row.name,
+            comment: row.comment,
+            track_count: row.track_count,
+            editable: row.editable,
+            artwork: row.artwork.map(Artwork::from),
+        }
+    }
+}
+
 fn convert<A, B: From<A>>(rows: Vec<A>) -> Vec<B> {
     rows.into_iter().map(B::from).collect()
 }
@@ -221,6 +260,9 @@ impl From<rove_app::PageAnswer> for PageAnswer {
                     rows: convert(rows),
                 },
                 rove_app::ViewRows::Albums(rows) => ViewRows::Albums {
+                    rows: convert(rows),
+                },
+                rove_app::ViewRows::Playlists(rows) => ViewRows::Playlists {
                     rows: convert(rows),
                 },
                 rove_app::ViewRows::Artists(rows) => ViewRows::Artists {

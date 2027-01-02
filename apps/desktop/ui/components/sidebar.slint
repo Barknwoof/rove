@@ -1,5 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Tokens } from "../tokens.slint";
+import { Catalogue } from "../catalogue.slint";
 import { Sections } from "../sections.slint";
 import { NavItem } from "nav-item.slint";
 import { CaptionText } from "text.slint";
@@ -45,7 +46,12 @@ export component Sidebar inherits Rectangle {
                     index: index;
                     count: Sections.all.length;
                     wants-focus: index == root.focus-target;
-                    activated => { Sections.current = info.section; }
+                    activated => {
+                        if (info.section == Sections.current && Catalogue.inside) {
+                            Catalogue.show(info.section);
+                        }
+                        Sections.current = info.section;
+                    }
                     focused => {
                         root.focus-target = -1;
                         root.reveal(entry.y, entry.y + entry.height + Tokens.spacing-md);

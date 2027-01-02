@@ -182,6 +182,21 @@ pub fn album_tracks(conn: &Connection, album: i64) -> Result<Vec<TrackRow>, DbEr
     many(conn, TRACK, filter, album, read_track)
 }
 
+/// The tracks of a playlist in its order. A negative `limit` is none.
+pub(super) fn playlist_tracks(
+    conn: &Connection,
+    playlist: i64,
+    limit: i64,
+    offset: u32,
+) -> Result<Vec<TrackRow>, DbError> {
+    let mut query = conn.prepare_cached(&format!(
+        "{TRACK} JOIN playlist_item i ON i.track_id = t.id
+         WHERE i.playlist_id = ?1 ORDER BY i.position LIMIT ?2 OFFSET ?3"
+    ))?;
+    let rows = query.query_map(params![playlist, limit, offset], read_track)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// The albums that credit an artist as a main artist, oldest first.
 pub fn artist_albums(conn: &Connection, artist: i64) -> Result<Vec<AlbumRow>, DbError> {
     let filter = "WHERE a.id IN (SELECT album_id FROM album_artist WHERE artist_id = ?1)
