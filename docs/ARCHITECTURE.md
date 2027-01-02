@@ -89,7 +89,7 @@ rove/
     audio/src/        pcm.rs decode/ gapless.rs resample.rs gain.rs eq.rs queue.rs signal_path.rs output.rs clock.rs
     output/src/       shared.rs wasapi_exclusive.rs coreaudio_hog.rs alsa_hw.rs
     engine/src/       control.rs loader.rs source.rs demux.rs ring.rs cache.rs device.rs
-    subsonic/src/     auth.rs client.rs extensions.rs map.rs stream.rs features/*.rs
+    subsonic/src/     auth.rs client.rs wire.rs map.rs time.rs catalogue.rs cursor.rs stream.rs (features/*.rs next)
     local/src/        scan.rs watch.rs tags.rs stream.rs
     library/src/      sync.rs identity.rs search.rs downloads.rs pending.rs offline.rs
     intel/src/        record.rs stats.rs rules/ generators/ similar.rs explain.rs
@@ -181,7 +181,7 @@ pub enum ErrorKind {
 
 **Isolation.** Each source gets its own task group, connection limit, timeouts and circuit breaker. A panic ends that task group and marks the source unhealthy, which requires `panic = "unwind"` in release builds. Local files and downloads never pass through a remote source's gate.
 
-**Capability detection.** The probe calls `ping`, then `getOpenSubsonicExtensions`, and stores names and versions. First use: `apiKeyAuthentication`, `formPost`, `transcodeOffset`, `songLyrics`, `indexBasedQueue`, `playbackReport`; later `sonicSimilarity`. A server that does not answer gets the plain Subsonic behaviour.
+**Capability detection.** The probe asks for `getOpenSubsonicExtensions` without a login, which the specification allows, then calls `ping`, and stores names and versions. This order lets the first login already travel in a form (`formPost`). First use: `apiKeyAuthentication`, `formPost`, `transcodeOffset`, `songLyrics`, `indexBasedQueue`, `playbackReport`; later `sonicSimilarity`. A server that does not answer gets the plain Subsonic behaviour.
 
 ## 6. Audio engine
 ### 6.1 Threads

@@ -3252,6 +3252,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
+name = "md-5"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
+dependencies = [
+ "cfg-if",
+ "digest",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4836,6 +4846,23 @@ version = "0.1.0"
 dependencies = [
  "rove-types",
  "thiserror 2.0.27",
+]
+
+[[package]]
+name = "rove-subsonic"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "getrandom 0.4.4",
+ "md-5",
+ "rove-net",
+ "rove-provider",
+ "rove-testkit",
+ "rove-types",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
 ]
 
 [[package]]
