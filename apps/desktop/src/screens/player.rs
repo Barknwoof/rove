@@ -10,6 +10,7 @@ use slint::{ComponentHandle as _, ModelRc, Timer, TimerMode, VecModel, Weak};
 use super::Spawn;
 use super::covers::Covers;
 use super::library::song_order;
+use super::lyrics;
 use super::rows::{duration, track_key, track_of};
 use crate::core::Core;
 use crate::ui::{
@@ -75,6 +76,7 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, covers: &Rc<Covers>, spawn:
     let weak = window.as_weak();
     let shared = Rc::clone(core);
     let pictures = Rc::clone(covers);
+    let lyrics = lyrics::connect(window, core, spawn);
     let (mut ticks, mut waited) = (0, 0);
     timer.start(TimerMode::Repeated, TICK, move || {
         if let Some(window) = weak.upgrade() {
@@ -84,9 +86,9 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, covers: &Rc<Covers>, spawn:
             if player.get_playing_key() != before {
                 show_favourite(&window, &shared, spawn);
             }
-            let waiting = shared
-                .now_playing()
-                .is_some_and(|now| now.waiting && !now.paused);
+            let now = shared.now_playing();
+            lyrics.follow(now.as_ref());
+            let waiting = now.is_some_and(|now| now.waiting && !now.paused);
             waited = if waiting { waited + 1 } else { 0 };
             player.set_waiting(waited >= PATIENT);
         }

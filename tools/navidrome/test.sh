@@ -22,7 +22,8 @@ song() {
   docker run --rm --user "$(id -u):$(id -g)" --volume "$work/music:/music" --entrypoint ffmpeg "$image" \
     -v error -f lavfi -i "sine=frequency=$((300 + $6 * 50)):duration=3" -c:a "$2" \
     -metadata title="$3" -metadata artist="$4" -metadata album="$5" -metadata album_artist="$4" \
-    -metadata track="$6" -metadata date=2019 -metadata genre=Electronic "/music/$1"
+    -metadata track="$6" -metadata date=2019 -metadata genre=Electronic \
+    -metadata lyrics="[00:00.50]Line of $3"$'\n'"[00:01.50]And another" "/music/$1"
 }
 song 1.flac flac "First Light" "Mara Voss" "Night Drive" 1
 song 2.flac flac "Exit 9" "Mara Voss" "Night Drive" 2

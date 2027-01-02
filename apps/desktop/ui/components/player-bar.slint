@@ -1,5 +1,6 @@
 import { Tokens } from "../tokens.slint";
 import { Catalogue } from "../catalogue.slint";
+import { Lyrics } from "../lyrics.slint";
 import { FolderState, Player, PlayTrouble, RepeatMode, SignalVerdict } from "../player.slint";
 import { ActionButton } from "action-button.slint";
 import { Cover } from "cover.slint";
@@ -69,6 +70,13 @@ component HeartButton inherits Pressable {
     }
 }
 
+component LyricsButton inherits ActionButton {
+    label: @tr("Lyrics");
+    can-be-on: true;
+    on: Lyrics.open;
+    activated => { Lyrics.open = !Lyrics.open; }
+}
+
 // How far the track is, and moving in it.
 component SeekBar inherits VerticalLayout {
     alignment: center;
@@ -121,7 +129,9 @@ export component PlayerBar inherits VerticalLayout {
               padding-top: Tokens.spacing-sm;
               padding-left: Tokens.spacing-md;
               padding-right: Tokens.spacing-md;
+              spacing: Tokens.spacing-md;
               SeekBar { horizontal-stretch: 1; }
+              LyricsButton { }
           }
           HorizontalLayout {
             padding: Tokens.spacing-md;
@@ -179,6 +189,10 @@ export component PlayerBar inherits VerticalLayout {
                 }
             }
             if !root.narrow: SeekBar { horizontal-stretch: 3; preferred-width: 0px; }
+            if !root.narrow: VerticalLayout {
+                alignment: center;
+                LyricsButton { }
+            }
             VerticalLayout {
                 alignment: center;
                 LevelSlider {

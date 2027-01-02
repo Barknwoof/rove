@@ -4,7 +4,10 @@ use std::time::Instant;
 
 use super::subsonic::{Server, USER};
 use super::*;
-use crate::ui::{Catalogue, Finder, PlayTrouble, Player, ServerState, ServerTrouble, Servers};
+use crate::ui::{
+    Catalogue, Finder, Lyrics, LyricsState, PlayTrouble, Player, ServerState, ServerTrouble,
+    Servers,
+};
 
 fn click(window: &MainWindow, label: &str) {
     ElementHandle::find_by_accessible_label(window, label)
@@ -339,4 +342,53 @@ fn an_artist_opens_then_an_album_and_back() {
     click(&window, "Back to Artists");
     assert_eq!(catalogue.get_depth(), 0);
     assert!(has_label(&window, "1 artist"));
+}
+
+#[test]
+fn lyrics_follow_the_song_and_go_to_a_line() {
+    let server = Server::start(&["joined/first.flac", "joined/second.flac"]);
+    let window = open();
+    add(&window, &server.url);
+    let catalogue = window.global::<Catalogue>();
+    catalogue.invoke_changed();
+    window.global::<Sections>().set_current(Section::Songs);
+    settle();
+    let player = window.global::<Player>();
+    player.invoke_play_song(0);
+    let tick = || {
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(250));
+        settle();
+    };
+    let wait_for = |title: &str| {
+        let start = Instant::now();
+        loop {
+            tick();
+            if player.get_title() == title {
+                return;
+            }
+            assert!(start.elapsed() < Duration::from_secs(20), "nothing plays");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait_for("Song 0");
+    player.invoke_toggle();
+    click(&window, "Lyrics");
+    (0..3).for_each(|_| tick());
+    let lyrics = window.global::<Lyrics>();
+    // The version with times is the better one.
+    assert_eq!(
+        (lyrics.get_state(), lyrics.get_timed()),
+        (LyricsState::Ready, true)
+    );
+    assert_eq!(lyrics.get_current(), 0);
+    assert!(has_label(&window, "Last line"));
+    click(&window, "First line");
+
+    player.invoke_next();
+    wait_for("Song 1");
+    tick();
+    assert_eq!(lyrics.get_state(), LyricsState::Missing);
+    assert!(has_label(&window, "There are no lyrics for this song."));
+    click(&window, "Close lyrics");
+    assert!(!lyrics.get_open());
 }

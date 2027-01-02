@@ -50,6 +50,7 @@ impl Kind {
                 "transcodeOffset",
                 "apiKeyAuthentication",
                 "playbackReport",
+                "songLyrics",
             ],
             ..Self::default()
         }
@@ -328,6 +329,19 @@ pub fn songs() -> Vec<Value> {
     (0..6).map(song).collect()
 }
 
+/// The first song has a version with times, out of order and later than they should be, and one with a time missing.
+fn lyrics(id: &str) -> Value {
+    if id != "so0" {
+        return json!({});
+    }
+    json!({"structuredLyrics": [
+        {"lang": "xxx", "synced": true, "offset": 100, "line": [
+            {"start": 2000, "value": "Second "}, {"start": 50, "value": "First"}, {"start": 3000, "value": ""}]},
+        {"lang": "de", "synced": true, "line": [{"start": 0, "value": "Erste"}, {"value": "Zweite"}]},
+        {"lang": "fr", "synced": false, "line": [{"value": " "}]},
+    ]})
+}
+
 /// The stored file of a song.
 pub fn file(number: usize) -> Vec<u8> {
     let bytes = (0..3000 + number).map(|at| (at * 7 + number) as u8);
@@ -449,6 +463,9 @@ fn answer(kind: &Kind, seen: &Seen, marks: &mut Marks) -> Vec<u8> {
             album["song"] = album_songs(id).into();
             json!({"album": album})
         }),
+        "getLyricsBySongId" if kind.extensions.contains(&"songLyrics") => {
+            by_id(songs()).map(|_| json!({"lyricsList": lyrics(id)}))
+        }
         "getSong" => by_id(songs()).map(|song| json!({"song": song})),
         "getCoverArt" if id.starts_with("ar-") || id.starts_with("al-") => {
             return http("200 OK", "image/webp", &[], b"an image");

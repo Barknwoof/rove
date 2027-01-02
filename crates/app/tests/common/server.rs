@@ -274,7 +274,9 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
     };
     let first_page = |list: &str| value(list) == "0" || value(list).is_empty();
     let payload = match endpoint {
-        "getOpenSubsonicExtensions" => json!({"openSubsonicExtensions": []}),
+        "getOpenSubsonicExtensions" => {
+            json!({"openSubsonicExtensions": [{"name": "songLyrics", "versions": [1]}]})
+        }
         "ping" => {
             state.sign_ins.fetch_add(1, Ordering::SeqCst);
             json!({})
@@ -294,6 +296,13 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
             state.plays.lock().unwrap().push(play);
             json!({})
         }
+        // Only the first song has any.
+        "getLyricsBySongId" if value("id") == "so0" => json!({"lyricsList": {"structuredLyrics": [
+            {"lang": "en", "synced": false, "line": [{"value": "Without times"}]},
+            {"lang": "en", "synced": true, "line": [
+                {"start": 0, "value": "First line"}, {"start": 600_000, "value": "Last line"}]},
+        ]}}),
+        "getLyricsBySongId" => json!({"lyricsList": {}}),
         "getPlaylists" => {
             let playlists = state.playlists.lock().unwrap();
             let all = playlists.iter().enumerate();

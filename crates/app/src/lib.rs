@@ -10,6 +10,7 @@ mod events;
 mod folders;
 mod gate;
 mod library;
+mod lyrics;
 mod operations;
 mod playback;
 mod playlists;
