@@ -19,6 +19,7 @@ mod playlists;
 mod providers;
 mod servers;
 mod session;
+mod similar;
 mod sources;
 mod streaming;
 mod telling;
@@ -41,6 +42,7 @@ pub use rove_db::repo::browse::{AlbumOrder, AlbumRow, ArtistRow, TrackOrder, Tra
 pub use rove_db::repo::downloads::{Kept, Progress as DownloadProgress};
 pub use rove_db::repo::playlists::PlaylistRow;
 pub use rove_db::search::{Limits as SearchLimits, Results as SearchResults};
+pub use rove_intel::artists::{Basis, Reason, Recommendations, Recommended, Similar};
 pub use rove_library::sync::{Synced, Wanted};
 pub use rove_provider::Capabilities;
 pub use servers::{NewServer, ServerInfo};
