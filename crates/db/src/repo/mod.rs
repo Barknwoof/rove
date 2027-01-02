@@ -9,6 +9,7 @@ pub mod catalogue;
 pub mod identity;
 pub mod marks;
 pub mod pending;
+pub mod playlists;
 pub mod plays;
 pub mod queue;
 pub mod revision;

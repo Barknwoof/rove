@@ -11,11 +11,18 @@ export global Catalogue {
     // The rows of the section `listed`. Rows are read when they are first shown.
     in property <[RowData]> rows;
     in property <Section> listed: Section.home;
+    // The rows are the songs of the playlist with this title, and not the section itself.
+    in property <bool> inside;
+    in property <string> inside-title;
     // The last read of the list failed.
     in property <bool> failed;
 
-    // The user went to a section.
+    // The user went to a section, or back to its own list.
     callback show(section: Section);
+    // Shows what is in the playlist at this row.
+    callback open(row: int);
+    // Plays what is shown inside a playlist, from this row.
+    callback play-inside(row: int);
     // The library changed behind the screen.
     callback changed();
     // The track with this `key` is to be a favourite, or not.
@@ -26,6 +33,6 @@ export global Catalogue {
     }
 
     public pure function has-list(section: Section) -> bool {
-        return section == Section.albums || section == Section.artists || root.lists-songs(section);
+        return section == Section.albums || section == Section.artists || section == Section.playlists || root.lists-songs(section);
     }
 }

@@ -34,6 +34,8 @@ pub(crate) struct Reply {
     pub artist: Option<Artist>,
     pub album: Option<Album>,
     pub song: Option<Song>,
+    pub playlists: Option<PlaylistList>,
+    pub playlist: Option<Playlist>,
 }
 
 #[derive(Default, Deserialize)]
@@ -226,6 +228,38 @@ pub(crate) struct Song {
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
+pub(crate) struct PlaylistList {
+    #[serde(deserialize_with = "list")]
+    pub playlist: Vec<Playlist>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct Playlist {
+    #[serde(deserialize_with = "text")]
+    pub id: Option<String>,
+    #[serde(deserialize_with = "text")]
+    pub name: Option<String>,
+    #[serde(deserialize_with = "text")]
+    pub comment: Option<String>,
+    #[serde(deserialize_with = "text")]
+    pub owner: Option<String>,
+    /// OpenSubsonic, and only from newer servers.
+    #[serde(deserialize_with = "maybe_flag")]
+    pub readonly: Option<bool>,
+    #[serde(deserialize_with = "number")]
+    pub song_count: Option<i64>,
+    #[serde(deserialize_with = "text")]
+    pub changed: Option<String>,
+    #[serde(deserialize_with = "text")]
+    pub cover_art: Option<String>,
+    /// Only in the answer for one playlist.
+    #[serde(deserialize_with = "list")]
+    pub entry: Vec<Song>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
 pub(crate) struct Contributor {
     #[serde(deserialize_with = "text")]
     pub role: Option<String>,
@@ -299,10 +333,14 @@ fn float<'de, D: Deserializer<'de>>(source: D) -> Result<Option<f64>, D::Error> 
 }
 
 fn flag<'de, D: Deserializer<'de>>(source: D) -> Result<bool, D::Error> {
+    Ok(maybe_flag(source)?.unwrap_or(false))
+}
+
+fn maybe_flag<'de, D: Deserializer<'de>>(source: D) -> Result<Option<bool>, D::Error> {
     Ok(match Loose::deserialize(source)? {
-        Loose::Flag(flag) => flag,
-        Loose::Text(text) => text.eq_ignore_ascii_case("true"),
-        _ => false,
+        Loose::Flag(flag) => Some(flag),
+        Loose::Text(text) => Some(text.eq_ignore_ascii_case("true")),
+        _ => None,
     })
 }
 

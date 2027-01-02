@@ -38,6 +38,7 @@ pub struct LibraryChange {
     pub tracks: bool,
     pub albums: bool,
     pub artists: bool,
+    pub playlists: bool,
 }
 
 impl LibraryChange {
@@ -45,6 +46,7 @@ impl LibraryChange {
         self.tracks |= other.tracks;
         self.albums |= other.albums;
         self.artists |= other.artists;
+        self.playlists |= other.playlists;
     }
 
     pub fn is_empty(self) -> bool {
@@ -252,11 +254,13 @@ mod tests {
         tracks: true,
         albums: false,
         artists: false,
+        playlists: false,
     };
     const ALBUMS: LibraryChange = LibraryChange {
         tracks: false,
         albums: true,
         artists: false,
+        playlists: false,
     };
 
     fn ms(value: u64) -> Duration {

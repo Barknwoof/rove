@@ -16,7 +16,7 @@ use rove_audio::{
 };
 use rove_db::repo::browse::{self, AlbumOrder, Page, TrackOrder, TrackRow};
 use rove_db::repo::queue::{self, Place, QueueEntry};
-use rove_db::repo::settings;
+use rove_db::repo::{playlists, settings};
 use rove_engine::{Command, Ended, Engine, Event, Listen, Open, RemoteSource};
 use rove_intel::recorder;
 use rove_types::{ArtworkRef, ItemKey, ItemKind, RoveError, SourceId};
@@ -92,6 +92,8 @@ pub enum PlayFrom {
     Found { tracks: Vec<i64>, row: u32 },
     /// An album by its [`AlbumRow::id`](crate::AlbumRow::id), from its first track.
     Album { id: i64 },
+    /// A playlist by its [`PlaylistRow::id`](crate::PlaylistRow::id), starting at this row.
+    Playlist { id: i64, row: u32 },
 }
 
 impl PlayFrom {
@@ -101,6 +103,7 @@ impl PlayFrom {
             Self::Songs { .. } => "songs",
             Self::Albums { .. } | Self::Album { .. } => "album",
             Self::Found { .. } => "search",
+            Self::Playlist { .. } => "playlist",
         }
     }
 }
@@ -714,6 +717,7 @@ impl Rove {
         let (rows, row) = self.db.read(|conn| {
             Ok(match from {
                 PlayFrom::Album { id } => (browse::album_tracks(conn, id)?, 0),
+                PlayFrom::Playlist { id, row } => (playlists::all_tracks(conn, id)?, row as usize),
                 PlayFrom::Found { tracks, row } => {
                     let (mut found, mut start) = (Vec::new(), 0);
                     for (at, id) in tracks.into_iter().enumerate() {

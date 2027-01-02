@@ -346,7 +346,9 @@ CREATE TABLE album_progress(album_id INTEGER PRIMARY KEY REFERENCES album(id) ON
 CREATE TABLE similar_edge(kind TEXT NOT NULL, from_identity INTEGER NOT NULL REFERENCES identity(id), to_identity INTEGER NOT NULL REFERENCES identity(id),
   signal TEXT NOT NULL, score REAL NOT NULL, updated_ms INTEGER NOT NULL, PRIMARY KEY(kind, from_identity, signal, to_identity)) STRICT, WITHOUT ROWID;
 CREATE TABLE playlist(id INTEGER PRIMARY KEY, uid TEXT NOT NULL UNIQUE, source_id INTEGER REFERENCES source(id) ON DELETE CASCADE, remote_id TEXT,
-  kind TEXT NOT NULL CHECK(kind IN ('manual','smart','generated')), name TEXT NOT NULL, updated_ms INTEGER NOT NULL, UNIQUE(source_id, remote_id)) STRICT;
+  kind TEXT NOT NULL CHECK(kind IN ('manual','smart','generated')), name TEXT NOT NULL, updated_ms INTEGER NOT NULL,
+  comment TEXT, editable INTEGER NOT NULL DEFAULT 1, remote_count INTEGER, artwork_id INTEGER REFERENCES artwork(id) ON DELETE SET NULL,
+  UNIQUE(source_id, remote_id)) STRICT;
 CREATE TABLE playlist_item(playlist_id INTEGER NOT NULL REFERENCES playlist(id) ON DELETE CASCADE, position INTEGER NOT NULL,
   identity_id INTEGER NOT NULL REFERENCES identity(id), track_id INTEGER REFERENCES track(id) ON DELETE SET NULL,
   title TEXT NOT NULL, artist TEXT NOT NULL, reason_json TEXT, PRIMARY KEY(playlist_id, position)) STRICT, WITHOUT ROWID;

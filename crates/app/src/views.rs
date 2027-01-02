@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rove_db::repo::browse::{
     self, AlbumOrder, AlbumRow, ArtistRow, Page, Rows, TrackOrder, TrackRow,
 };
+use rove_db::repo::playlists::{self, PlaylistRow};
 use rove_db::repo::revision::{self, Revisions};
 use rove_db::{DbError, rusqlite::Connection};
 use rove_types::RoveError;
@@ -29,6 +30,10 @@ pub enum ViewKind {
     Albums(AlbumOrder),
     /// By sort name.
     Artists,
+    /// By name.
+    Playlists,
+    /// What is in a playlist, in its order, by its [`PlaylistRow::id`].
+    PlaylistTracks(i64),
 }
 
 /// A view as it was when it was opened.
@@ -62,6 +67,7 @@ pub enum ViewRows {
     Tracks(Vec<TrackRow>),
     Albums(Vec<AlbumRow>),
     Artists(Vec<ArtistRow>),
+    Playlists(Vec<PlaylistRow>),
 }
 
 impl ViewKind {
@@ -71,6 +77,10 @@ impl ViewKind {
             Self::Tracks(_) => revisions.tracks.max(revisions.albums),
             Self::Albums(_) => revisions.albums,
             Self::Artists => revisions.artists,
+            Self::Playlists => revisions.playlists.max(revisions.tracks),
+            Self::PlaylistTracks(_) => {
+                (revisions.playlists.max(revisions.tracks)).max(revisions.albums)
+            }
         }
     }
 
@@ -82,6 +92,8 @@ impl ViewKind {
             Self::Tracks(order) => pack(browse::tracks(conn, order, page)?, ViewRows::Tracks),
             Self::Albums(order) => pack(browse::albums(conn, order, page)?, ViewRows::Albums),
             Self::Artists => pack(browse::artists(conn, page)?, ViewRows::Artists),
+            Self::Playlists => pack(playlists::list(conn, page)?, ViewRows::Playlists),
+            Self::PlaylistTracks(id) => pack(playlists::tracks(conn, id, page)?, ViewRows::Tracks),
         })
     }
 }

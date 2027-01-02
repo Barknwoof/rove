@@ -85,6 +85,7 @@ struct PageBench {
         case .tracks(let rows): rows.count
         case .albums(let rows): rows.count
         case .artists(let rows): rows.count
+        case .playlists(let rows): rows.count
         }
     }
 

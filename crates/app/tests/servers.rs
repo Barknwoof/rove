@@ -44,6 +44,7 @@ fn a_server_is_added_and_read_also_after_a_restart() {
         tracks: 2,
         albums: 1,
         artists: 1,
+        playlists: 0,
     };
     assert_eq!(synced, all);
     assert_eq!(tracks(&rove), 2);

@@ -314,6 +314,14 @@ impl Core {
         self.rove.sync_source(op, id, wanted)
     }
 
+    /// Asks the server whether a playlist that is being opened has other songs now.
+    pub fn refresh_playlist(
+        &self,
+        id: i64,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove.refresh_playlist(id)
+    }
+
     pub fn set_favourite(
         &self,
         item: ItemKey,

@@ -4,4 +4,5 @@
 //! downloads belong here as well (ARCHITECTURE.md section 3).
 
 pub mod pending;
+pub mod playlists;
 pub mod sync;

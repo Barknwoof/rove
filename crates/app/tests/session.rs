@@ -17,6 +17,7 @@ const TRACKS: Event = Event::Library(LibraryChange {
     tracks: true,
     albums: false,
     artists: false,
+    playlists: false,
 });
 
 fn total(rove: &Rove) -> u32 {

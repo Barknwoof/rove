@@ -27,8 +27,25 @@ struct State {
     songs: Mutex<Vec<(String, Vec<u8>)>>,
     /// The songs, albums and artists that are favourites there.
     stars: Mutex<BTreeSet<String>>,
+    playlists: Mutex<Vec<Playlist>>,
+    playlist_reads: AtomicUsize,
     /// Where each request for a song began.
     streams: Mutex<Vec<u64>>,
+}
+
+struct Playlist {
+    name: String,
+    /// By their places among the songs.
+    songs: Vec<usize>,
+    /// What the list of all playlists says about the last change.
+    changed: usize,
+}
+
+impl Playlist {
+    fn header(&self, at: usize) -> Value {
+        json!({"id": format!("pl{at}"), "name": self.name, "owner": USER, "songCount": self.songs.len(),
+            "changed": format!("2027-01-02T09:00:{:02}Z", self.changed), "coverArt": "al-1"})
+    }
 }
 
 pub struct Server {
@@ -90,6 +107,30 @@ impl Server {
 
     pub fn drop_last_song(&self) {
         self.state.songs.lock().unwrap().pop();
+    }
+
+    pub fn add_playlist(&self, name: &str, songs: &[usize]) {
+        self.state.playlists.lock().unwrap().push(Playlist {
+            name: name.to_owned(),
+            songs: songs.to_vec(),
+            changed: 0,
+        });
+    }
+
+    /// With `told`, the list of all playlists shows that something changed.
+    pub fn change_playlist(&self, at: usize, songs: &[usize], told: bool) {
+        let playlist = &mut self.state.playlists.lock().unwrap()[at];
+        playlist.songs = songs.to_vec();
+        playlist.changed += usize::from(told);
+    }
+
+    pub fn drop_last_playlist(&self) {
+        self.state.playlists.lock().unwrap().pop();
+    }
+
+    /// How often the songs of a playlist were asked for.
+    pub fn playlist_reads(&self) -> usize {
+        self.state.playlist_reads.load(Ordering::SeqCst)
     }
 
     pub fn stars(&self) -> Vec<String> {
@@ -169,6 +210,16 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
         return stream.write_all(COVER);
     }
 
+    let song = |at: usize| {
+        let (title, file) = &songs[at];
+        let id = format!("so{at}");
+        let starred = state.stars.lock().unwrap().contains(&id);
+        let starred = starred.then_some("2027-01-02T09:00:00Z");
+        json!({"id": id, "starred": starred, "isDir": false, "title": title, "album": "Night Drive",
+            "albumId": "al1", "artist": "Mara Voss", "artistId": "ar1", "track": at + 1,
+            "size": file.len(), "suffix": "flac", "contentType": "audio/flac", "duration": 1,
+            "samplingRate": 44100, "bitDepth": 16, "channelCount": 2})
+    };
     let first_page = |list: &str| value(list) == "0" || value(list).is_empty();
     let payload = match endpoint {
         "getOpenSubsonicExtensions" => json!({"openSubsonicExtensions": []}),
@@ -186,20 +237,22 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
             }
             json!({})
         }
+        "getPlaylists" => {
+            let playlists = state.playlists.lock().unwrap();
+            let all = playlists.iter().enumerate();
+            let all: Vec<_> = all.map(|(at, playlist)| playlist.header(at)).collect();
+            json!({"playlists": {"playlist": all}})
+        }
+        "getPlaylist" => {
+            state.playlist_reads.fetch_add(1, Ordering::SeqCst);
+            let at = value("id")[2..].parse::<usize>().unwrap();
+            let playlist = &state.playlists.lock().unwrap()[at];
+            let mut answer = playlist.header(at);
+            answer["entry"] = playlist.songs.iter().map(|at| song(*at)).collect();
+            json!({"playlist": answer})
+        }
         "search3" => {
-            let all: Vec<Value> = songs
-                .iter()
-                .enumerate()
-                .map(|(at, (title, file))| {
-                    let id = format!("so{at}");
-                    let starred = state.stars.lock().unwrap().contains(&id);
-                    let starred = starred.then_some("2027-01-02T09:00:00Z");
-                    json!({"id": id, "starred": starred, "isDir": false, "title": title, "album": "Night Drive",
-                        "albumId": "al1", "artist": "Mara Voss", "artistId": "ar1", "track": at + 1,
-                        "size": file.len(), "suffix": "flac", "contentType": "audio/flac", "duration": 1,
-                        "samplingRate": 44100, "bitDepth": 16, "channelCount": 2})
-                })
-                .collect();
+            let all: Vec<Value> = (0..songs.len()).map(song).collect();
             let part = |count: &str, offset: &str, all: Vec<Value>| {
                 let wanted = value(count) != "0" && first_page(offset);
                 if wanted { all } else { Vec::new() }

@@ -20,8 +20,8 @@ pub use records::{
     Theme,
 };
 pub use rows::{
-    AlbumOrder, AlbumRow, ArtistRow, Artwork, PageAnswer, TrackOrder, TrackRow, ViewInfo, ViewKind,
-    ViewRows,
+    AlbumOrder, AlbumRow, ArtistRow, Artwork, PageAnswer, PlaylistRow, TrackOrder, TrackRow,
+    ViewInfo, ViewKind, ViewRows,
 };
 pub use secrets::{PlatformSecretStore, SecretStoreFailure};
 

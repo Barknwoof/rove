@@ -211,6 +211,7 @@ impl Rove {
                     tracks = synced.tracks,
                     albums = synced.albums,
                     artists = synced.artists,
+                    playlists = synced.playlists,
                     "source read"
                 ),
                 Err(error) => {
@@ -255,6 +256,7 @@ impl Rove {
             })
             .await?;
             if !more {
+                synced.playlists = self.read_playlists(id, &provider, wanted).await?;
                 return Ok(synced);
             }
             place = Some(next);
