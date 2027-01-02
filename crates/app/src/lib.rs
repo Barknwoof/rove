@@ -6,6 +6,7 @@
 
 mod artwork;
 mod credentials;
+mod downloads;
 mod editing;
 mod events;
 mod folders;
@@ -37,6 +38,7 @@ pub use rove_audio::{
 };
 /// The rows that views return, and their orders.
 pub use rove_db::repo::browse::{AlbumOrder, AlbumRow, ArtistRow, TrackOrder, TrackRow};
+pub use rove_db::repo::downloads::{Kept, Progress as DownloadProgress};
 pub use rove_db::repo::playlists::PlaylistRow;
 pub use rove_db::search::{Limits as SearchLimits, Results as SearchResults};
 pub use rove_library::sync::{Synced, Wanted};
