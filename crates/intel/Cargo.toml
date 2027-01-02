@@ -11,6 +11,8 @@ workspace = true
 [dependencies]
 rove-db = { workspace = true }
 rove-types = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

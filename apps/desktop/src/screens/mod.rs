@@ -4,6 +4,7 @@ mod appearance;
 mod covers;
 mod library;
 mod lyrics;
+mod mixes;
 mod pages;
 mod picker;
 mod player;

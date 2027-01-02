@@ -71,6 +71,6 @@ export global Catalogue {
     }
 
     public pure function has-list(section: Section) -> bool {
-        return section == Section.albums || section == Section.artists || section == Section.playlists || root.lists-songs(section);
+        return section == Section.albums || section == Section.artists || section == Section.playlists || section == Section.discovery || root.lists-songs(section);
     }
 }

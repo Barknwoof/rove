@@ -83,6 +83,8 @@ pub struct Rove {
     pub(crate) telling: Mutex<HashSet<SourceId>>,
     pub(crate) turns: Turns,
     pub(crate) covers: Covers,
+    /// Told when the library or the history changed.
+    pub(crate) mixes_changed: Arc<tokio::sync::Notify>,
     pub(crate) downloads: Downloads,
     config: Mutex<AppConfig>,
     /// Held while settings are written, so that the copy in memory follows the order of the writes.
@@ -128,6 +130,7 @@ impl Rove {
             telling: Mutex::default(),
             turns: Turns::default(),
             covers: Covers::new(platform.paths.cache()),
+            mixes_changed: Arc::default(),
             downloads: Downloads::new(platform.paths.downloads()),
             config: Mutex::new(config),
             config_write: Mutex::default(),
@@ -136,6 +139,7 @@ impl Rove {
             handle: runtime.handle().clone(),
             runtime: Mutex::new(Some(runtime)),
         });
+        rove.keep_mixes_fresh();
         let leftovers = rove.leftover_secrets()?;
         if !leftovers.is_empty() {
             // Not waited for, because a keychain may ask the user first.

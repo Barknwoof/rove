@@ -24,6 +24,7 @@ fn titles(page: ViewPage) -> Vec<String> {
         ViewRows::Albums(rows) => rows.into_iter().map(|row| row.title).collect(),
         ViewRows::Artists(rows) => rows.into_iter().map(|row| row.name).collect(),
         ViewRows::Playlists(rows) => rows.into_iter().map(|row| row.name).collect(),
+        ViewRows::Mixes(rows) => rows.into_iter().map(|row| row.subject).collect(),
     }
 }
 

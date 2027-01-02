@@ -13,6 +13,7 @@ mod folders;
 mod gate;
 mod library;
 mod lyrics;
+mod mixes;
 mod operations;
 mod playback;
 mod playlists;
@@ -41,6 +42,7 @@ pub use rove_db::repo::browse::{AlbumOrder, AlbumRow, ArtistRow, TrackOrder, Tra
 pub use rove_db::repo::downloads::{Kept, Progress as DownloadProgress};
 pub use rove_db::repo::playlists::PlaylistRow;
 pub use rove_db::search::{Limits as SearchLimits, Results as SearchResults};
+pub use rove_intel::mixes::{MixKind, MixRow, Reason};
 pub use rove_library::sync::{Synced, Wanted};
 pub use rove_provider::Capabilities;
 pub use servers::{NewServer, ServerInfo};
