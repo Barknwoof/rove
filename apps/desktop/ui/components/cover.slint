@@ -1,0 +1,23 @@
+import { Tokens } from "../tokens.slint";
+
+// The cover of an album or a song, or a note where there is none. Decoration: the text beside it says what it is.
+export component Cover inherits Rectangle {
+    in property <image> picture;
+
+    border-radius: Tokens.radius-control;
+    background: Tokens.surface-raised;
+    clip: true;
+
+    if root.picture.width > 0: Image {
+        width: 100%;
+        height: 100%;
+        source: root.picture;
+        image-fit: cover;
+    }
+    if root.picture.width == 0: Image {
+        width: Tokens.icon-sm;
+        height: Tokens.icon-sm;
+        source: @image-url("../../../../design/icons/songs.svg");
+        colorize: Tokens.text-secondary;
+    }
+}

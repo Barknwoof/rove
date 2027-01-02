@@ -4,8 +4,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use rove_app::{PlayFrom, SearchLimits};
-use slint::{ComponentHandle as _, ModelRc, VecModel};
+use slint::{ComponentHandle as _, ModelNotify, ModelRc};
 
+use super::covers::Covers;
+use super::rows::FoundRows;
 use super::{Spawn, player, rows};
 use crate::core::Core;
 use crate::ui::{Finder, MainWindow};
@@ -20,7 +22,9 @@ const LIMITS: SearchLimits = SearchLimits {
 pub struct Search {
     window: slint::Weak<MainWindow>,
     core: Rc<Core>,
+    covers: Rc<Covers>,
     spawn: Spawn,
+    shown: RefCell<Option<Rc<FoundRows>>>,
     /// The ids of the albums and of the songs, in the order of the rows.
     found: RefCell<(Vec<i64>, Vec<i64>)>,
     /// One search runs at a time. What was typed meanwhile is looked for next.
@@ -30,15 +34,31 @@ pub struct Search {
 }
 
 impl Search {
-    pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Rc<Self> {
+    pub fn connect(
+        window: &MainWindow,
+        core: &Rc<Core>,
+        covers: &Rc<Covers>,
+        spawn: Spawn,
+    ) -> Rc<Self> {
         let search = Rc::new_cyclic(|me| Self {
             window: window.as_weak(),
             core: Rc::clone(core),
+            covers: Rc::clone(covers),
             spawn,
+            shown: RefCell::default(),
             found: RefCell::default(),
             busy: Cell::new(false),
             again: Cell::new(false),
             me: me.clone(),
+        });
+        let me = search.me.clone();
+        covers.on_arrived(move || {
+            let shown = me
+                .upgrade()
+                .and_then(|search| search.shown.borrow().clone());
+            if let Some(shown) = shown {
+                shown.show_again();
+            }
         });
         let finder = window.global::<Finder>();
         let me = search.me.clone();
@@ -89,8 +109,13 @@ impl Search {
                         );
                         let albums = found.albums.into_iter().map(rows::album);
                         let songs = found.tracks.into_iter().map(rows::track);
-                        let rows: Vec<_> = albums.chain(songs).collect();
-                        finder.set_rows(ModelRc::new(VecModel::from(rows)));
+                        let rows = Rc::new(FoundRows {
+                            rows: albums.chain(songs).collect(),
+                            covers: Rc::clone(&me.covers),
+                            notify: ModelNotify::default(),
+                        });
+                        finder.set_rows(ModelRc::from(Rc::clone(&rows)));
+                        *me.shown.borrow_mut() = Some(rows);
                         finder.set_answered(wanted.into());
                     }
                     Err(error) => tracing::error!(%error, "a search failed"),

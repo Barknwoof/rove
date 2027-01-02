@@ -7,6 +7,7 @@ use rove_app::{AlbumOrder, TrackOrder, ViewKind};
 use slint::{ComponentHandle as _, Model as _, ModelRc};
 
 use super::Spawn;
+use super::covers::Covers;
 use super::player;
 use super::rows::{PagedRows, track_of};
 use crate::core::Core;
@@ -15,6 +16,7 @@ use crate::ui::{Catalogue, Finder, MainWindow, Section, Sections};
 pub struct Library {
     window: slint::Weak<MainWindow>,
     core: Rc<Core>,
+    covers: Rc<Covers>,
     spawn: Spawn,
     /// The list of the current section. There is one at a time.
     list: RefCell<Option<Rc<PagedRows>>>,
@@ -52,15 +54,30 @@ pub(super) fn song_order(section: Section) -> Option<TrackOrder> {
 }
 
 impl Library {
-    pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Rc<Self> {
+    pub fn connect(
+        window: &MainWindow,
+        core: &Rc<Core>,
+        covers: &Rc<Covers>,
+        spawn: Spawn,
+    ) -> Rc<Self> {
         let library = Rc::new_cyclic(|me| Self {
             window: window.as_weak(),
             core: Rc::clone(core),
+            covers: Rc::clone(covers),
             spawn,
             list: RefCell::default(),
             turn: Cell::new(0),
             refresh: Cell::new(Refresh::Idle),
             me: me.clone(),
+        });
+        let weak = Rc::downgrade(&library);
+        covers.on_arrived(move || {
+            let list = weak
+                .upgrade()
+                .and_then(|library| library.list.borrow().clone());
+            if let Some(list) = list {
+                list.show_again();
+            }
         });
         let catalogue = window.global::<Catalogue>();
         let weak = Rc::downgrade(&library);
@@ -132,11 +149,17 @@ impl Library {
             match opened {
                 Ok(view) => {
                     let report = me.me.clone();
-                    let rows = PagedRows::new(Rc::clone(&me.core), me.spawn, view, move |failed| {
-                        if let Some(library) = report.upgrade() {
-                            library.report(failed);
-                        }
-                    });
+                    let rows = PagedRows::new(
+                        Rc::clone(&me.core),
+                        Rc::clone(&me.covers),
+                        me.spawn,
+                        view,
+                        move |failed| {
+                            if let Some(library) = report.upgrade() {
+                                library.report(failed);
+                            }
+                        },
+                    );
                     me.set_list(Some(rows));
                 }
                 Err(error) => {

@@ -12,6 +12,7 @@ use rove_types::{AppConfig, RoveError, SecretErrorKind, SourceId, StorageErrorKi
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::task::{JoinError, JoinHandle};
 
+use crate::artwork::Covers;
 use crate::credentials::error_kind;
 use crate::events::{Event, EventListener, Events, OperationOutcome};
 use crate::favourites::Turns;
@@ -80,6 +81,7 @@ pub struct Rove {
     /// Sources that are being told what the user changed.
     pub(crate) telling: Mutex<HashSet<SourceId>>,
     pub(crate) turns: Turns,
+    pub(crate) covers: Covers,
     config: Mutex<AppConfig>,
     /// Held while settings are written, so that the copy in memory follows the order of the writes.
     config_write: Mutex<()>,
@@ -123,6 +125,7 @@ impl Rove {
             syncing: Mutex::default(),
             telling: Mutex::default(),
             turns: Turns::default(),
+            covers: Covers::new(platform.paths.cache()),
             config: Mutex::new(config),
             config_write: Mutex::default(),
             operations: Arc::default(),

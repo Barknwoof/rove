@@ -10,6 +10,7 @@ use rove_app::{
 use slint::{ComponentHandle as _, ModelRc, Timer, TimerMode, VecModel, Weak};
 
 use super::Spawn;
+use super::covers::Covers;
 use super::library::song_order;
 use super::rows::{duration, track_key, track_of};
 use crate::core::Core;
@@ -25,7 +26,7 @@ const SAVE_EVERY: u32 = 25;
 const PATIENT: u32 = 5;
 
 /// Connects the bar. It is brought up to date for as long as the returned timer lives.
-pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Timer {
+pub fn connect(window: &MainWindow, core: &Rc<Core>, covers: &Rc<Covers>, spawn: Spawn) -> Timer {
     let player = window.global::<Player>();
 
     let weak = window.as_weak();
@@ -82,12 +83,13 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Timer {
     let timer = Timer::default();
     let weak = window.as_weak();
     let shared = Rc::clone(core);
+    let pictures = Rc::clone(covers);
     let (mut ticks, mut waited) = (0, 0);
     timer.start(TimerMode::Repeated, TICK, move || {
         if let Some(window) = weak.upgrade() {
             let player = window.global::<Player>();
             let before = player.get_playing_key();
-            show(&player, &shared);
+            show(&player, &shared, &pictures);
             if player.get_playing_key() != before {
                 show_favourite(&window, &shared, spawn);
             }
@@ -108,7 +110,7 @@ pub fn connect(window: &MainWindow, core: &Rc<Core>, spawn: Spawn) -> Timer {
         }
     });
     // What the last run left, without waiting for the first tick.
-    show(&window.global::<Player>(), core);
+    show(&window.global::<Player>(), core, covers);
     show_favourite(window, core, spawn);
     timer
 }
@@ -316,7 +318,7 @@ pub(super) fn play(core: &Rc<Core>, spawn: Spawn, from: PlayFrom) {
     }));
 }
 
-fn show(player: &Player<'_>, core: &Core) {
+fn show(player: &Player<'_>, core: &Core, covers: &Covers) {
     let now = core.now_playing();
     player.set_active(now.is_some());
     let key = now
@@ -325,6 +327,8 @@ fn show(player: &Player<'_>, core: &Core) {
     player.set_playing_key(key.unwrap_or_default().into());
     if let Some(now) = now {
         player.set_paused(now.paused);
+        // Asked for at every tick, so it appears soon after it came.
+        player.set_cover(covers.get(now.artwork.as_ref()));
         player.set_title(now.title.into());
         player.set_artist(now.artist.into());
         let elapsed = duration(now.position_ms.min(now.duration_ms));

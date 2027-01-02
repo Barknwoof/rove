@@ -1,5 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Tokens } from "../tokens.slint";
+import { Cover } from "cover.slint";
 import { DetailText, LabelText } from "text.slint";
 
 // One track, album or artist. Fields that do not apply are empty.
@@ -16,6 +17,8 @@ export struct RowData {
     favourite: bool,
     // Among the results of a search, which also hold songs.
     is-album: bool,
+    // Empty while there is none.
+    cover: image,
 }
 
 component ListRow {
@@ -59,6 +62,18 @@ component ListRow {
                 padding-right: Tokens.spacing-md;
                 spacing: Tokens.spacing-xl;
 
+                if root.has-second-line: HorizontalLayout {
+                    // The space to the text is smaller than that between the columns.
+                    padding-right: Tokens.spacing-md - Tokens.spacing-xl;
+                    VerticalLayout {
+                        alignment: center;
+                        Cover {
+                            width: Tokens.size-control;
+                            height: Tokens.size-control;
+                            picture: root.data.cover;
+                        }
+                    }
+                }
                 VerticalLayout {
                     alignment: center;
                     spacing: Tokens.spacing-xxs;

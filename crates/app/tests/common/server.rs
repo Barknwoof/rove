@@ -13,6 +13,8 @@ use rove_types::Secret;
 use serde_json::{Value, json};
 
 pub const USER: &str = "ada";
+/// A PNG of one blue pixel.
+pub const COVER: &[u8] = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90\x77\x53\xde\x00\x00\x00\x0c\x49\x44\x41\x54\x78\x9c\x63\x60\x60\xf8\x0f\x00\x01\x03\x01\x00\x08\x89\xc2\xec\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
 
 #[derive(Default)]
 struct State {
@@ -158,6 +160,15 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
         return stream.write_all(&whole[from..]);
     }
 
+    if endpoint == "getCoverArt" && value("id") == "al-1" {
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\ncontent-type: image/png\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            COVER.len()
+        )?;
+        return stream.write_all(COVER);
+    }
+
     let first_page = |list: &str| value(list) == "0" || value(list).is_empty();
     let payload = match endpoint {
         "getOpenSubsonicExtensions" => json!({"openSubsonicExtensions": []}),
@@ -195,7 +206,7 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
             };
             json!({"searchResult3": {
                 "artist": part("artistCount", "artistOffset", vec![json!({"id": "ar1", "name": "Mara Voss"})]),
-                "album": part("albumCount", "albumOffset", vec![json!({"id": "al1", "name": "Night Drive",
+                "album": part("albumCount", "albumOffset", vec![json!({"id": "al1", "name": "Night Drive", "coverArt": "al-1",
                     "artist": "Mara Voss", "artistId": "ar1", "songCount": songs.len(), "duration": 1})]),
                 "song": part("songCount", "songOffset", all),
             }})
