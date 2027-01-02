@@ -251,7 +251,7 @@ impl From<rove_app::PlaylistRow> for PlaylistRow {
     }
 }
 
-fn convert<A, B: From<A>>(rows: Vec<A>) -> Vec<B> {
+pub(crate) fn convert<A, B: From<A>>(rows: Vec<A>) -> Vec<B> {
     rows.into_iter().map(B::from).collect()
 }
 

@@ -96,7 +96,7 @@ pub fn core_version() -> CoreVersion {
 /// stop the work behind it; for calls that take an operation id, call `cancel`.
 #[derive(uniffi::Object)]
 pub struct RoveCore {
-    rove: Arc<Rove>,
+    pub(crate) rove: Arc<Rove>,
 }
 
 #[uniffi::export]
@@ -230,7 +230,7 @@ impl RoveCore {
 }
 
 impl RoveCore {
-    async fn blocking<T: Send + 'static>(
+    pub(crate) async fn blocking<T: Send + 'static>(
         &self,
         call: impl FnOnce(&Rove) -> Result<T, RoveError> + Send + 'static,
     ) -> Result<T, CoreError> {
@@ -262,7 +262,7 @@ fn set_listener(rove: &Rove, listener: Option<Arc<dyn CoreEventListener>>) {
     rove.set_event_listener(listener.map(|listener| Arc::new(Forward(listener)) as _));
 }
 
-fn source(text: &str) -> Result<SourceId, CoreError> {
+pub(crate) fn source(text: &str) -> Result<SourceId, CoreError> {
     SourceId::new(text).map_err(|_: ParseIdError| CoreError::InvalidInput {
         what: "source id".to_owned(),
     })

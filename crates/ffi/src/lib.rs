@@ -7,13 +7,17 @@
 mod core;
 mod error;
 mod events;
+mod media;
+mod playlists;
 mod records;
 mod rows;
 mod secrets;
+mod servers;
 
 pub use crate::core::{AppPaths, RoveCore, core_version};
 pub use error::{CoreError, SecretProblem, SourceProblem, StorageProblem};
 pub use events::{CoreEvent, CoreEventListener, OperationOutcome};
+pub use media::{LyricLine, Lyrics, SearchResults};
 pub use records::{
     Accent, AppConfig, AppearanceConfig, CoreVersion, CredentialCleanup, HistoryConfig, NewSource,
     PlaybackConfig, SecretPersistence, SecretState, ServerCapability, SourceCheck, SourceInfo,
@@ -24,5 +28,6 @@ pub use rows::{
     ViewInfo, ViewKind, ViewRows,
 };
 pub use secrets::{PlatformSecretStore, SecretStoreFailure};
+pub use servers::{NewServer, ServerInfo, SyncResult};
 
 uniffi::setup_scaffolding!();
