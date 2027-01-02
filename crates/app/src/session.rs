@@ -1,5 +1,6 @@
 //! Opening and closing the application, its settings, and running work on its runtime.
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -7,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 use rove_db::repo::settings;
 use rove_db::{Database, SCHEMA_VERSION};
 use rove_platform::{Clock, Paths, SecretStore, SecretStoreError};
-use rove_types::{AppConfig, RoveError, SecretErrorKind, StorageErrorKind};
+use rove_types::{AppConfig, RoveError, SecretErrorKind, SourceId, StorageErrorKind};
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::task::{JoinError, JoinHandle};
 
@@ -73,6 +74,8 @@ pub struct Rove {
     pub(crate) events: Arc<Events>,
     pub(crate) providers: ProviderRegistry,
     pub(crate) views: Views,
+    /// The servers being read, so that no two runs write the same rows.
+    pub(crate) syncing: Mutex<HashSet<SourceId>>,
     config: Mutex<AppConfig>,
     /// Held while settings are written, so that the copy in memory follows the order of the writes.
     config_write: Mutex<()>,
@@ -113,6 +116,7 @@ impl Rove {
             events,
             providers: ProviderRegistry::default(),
             views: Views::default(),
+            syncing: Mutex::default(),
             config: Mutex::new(config),
             config_write: Mutex::default(),
             operations: Arc::default(),
@@ -194,6 +198,15 @@ impl Rove {
             })
         });
         finish(task)
+    }
+
+    /// A blocking step of work that already runs on the runtime.
+    pub(crate) async fn in_background<T: Send + 'static>(
+        self: &Arc<Self>,
+        call: impl FnOnce(&Self) -> Result<T, RoveError> + Send + 'static,
+    ) -> Result<T, RoveError> {
+        let rove = Arc::clone(self);
+        finish(Ok(tokio::task::spawn_blocking(move || call(&rove)))).await
     }
 
     /// Makes an id for one operation. Give it to a call that takes one. Does not block.

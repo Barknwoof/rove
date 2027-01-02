@@ -13,9 +13,12 @@ rove-audio = { workspace = true }
 rove-db = { workspace = true }
 rove-engine = { workspace = true }
 rove-intel = { workspace = true }
+rove-library = { workspace = true }
 rove-local = { workspace = true }
+rove-net = { workspace = true }
 rove-platform = { workspace = true }
 rove-provider = { workspace = true }
+rove-subsonic = { workspace = true }
 rove-types = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }

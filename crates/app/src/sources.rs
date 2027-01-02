@@ -2,7 +2,6 @@
 
 use std::future::Future;
 use std::sync::Arc;
-use std::time::UNIX_EPOCH;
 
 use rove_db::repo::sources::{self, Source};
 use rove_provider::Capabilities;
@@ -10,7 +9,6 @@ use rove_types::{RoveError, Secret, SourceId};
 
 use crate::credentials::{forget_unused, note_unused};
 use crate::events::Event;
-use crate::internal;
 use crate::operations::OpId;
 use crate::session::Rove;
 
@@ -121,6 +119,8 @@ impl Rove {
             })
         };
         let old = self.or_discard(stored, new.as_deref())?;
+        // The next use makes one with the new login.
+        self.providers.remove(id);
         self.events.send(Event::SourcesChanged);
         Ok(self.discard_optional(old))
     }
@@ -151,24 +151,25 @@ impl Rove {
     ) -> impl Future<Output = Result<Capabilities, RoveError>> + Send + 'static {
         let rove = Arc::clone(self);
         self.run_operation(op, move |_| async move {
-            let provider = rove.providers.get(&id).ok_or(RoveError::NotFound {
-                what: "provider of this source",
-            })?;
+            let provider = rove.provider_of(&id).await?;
             let answer = provider.probe().await;
             let answer = answer.map_err(|error| error.for_source(id.clone()))?;
             let found = answer.clone();
-            let now = rove.clock.now().duration_since(UNIX_EPOCH);
-            let now = now.map_or(0, |time| {
-                i64::try_from(time.as_millis()).unwrap_or(i64::MAX)
-            });
-            tokio::task::spawn_blocking(move || {
-                rove.db
-                    .write(move |tx| sources::set_capabilities(tx, &id, &found.extensions, now))
-            })
-            .await
-            .map_err(|_| internal("storing the capabilities failed"))??;
+            rove.in_background(move |rove| rove.keep_capabilities(id, found))
+                .await?;
             Ok(answer)
         })
+    }
+
+    pub(crate) fn keep_capabilities(
+        &self,
+        id: SourceId,
+        found: Capabilities,
+    ) -> Result<(), RoveError> {
+        let now = self.now_ms();
+        self.db
+            .write(move |tx| sources::set_capabilities(tx, &id, &found.extensions, now))?;
+        Ok(())
     }
 
     /// Deletes a new secret again if the source that should use it was not stored.

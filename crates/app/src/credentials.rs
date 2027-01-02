@@ -84,6 +84,17 @@ impl Rove {
         Ok(text)
     }
 
+    /// Reads a login back. It blocks, and a keychain may ask the user first.
+    pub(crate) fn read_secret(&self, text: &str) -> Result<Secret, RoveError> {
+        let bytes = self.secrets.get(&parse(text)?).map_err(store_error)?;
+        // A store that forgets its logins at closing no longer has it.
+        let bytes = bytes.ok_or(RoveError::NotFound { what: "login" })?;
+        let text = std::str::from_utf8(bytes.expose()).map_err(|_| RoveError::Secrets {
+            kind: SecretErrorKind::Corrupt,
+        })?;
+        Ok(Secret::new(text.to_owned()))
+    }
+
     /// Deletes a secret that is noted as unused. If that fails, the note stays for the next start.
     pub(crate) fn discard_secret(&self, text: &str) -> CredentialCleanup {
         let deleted = parse(text).and_then(|reference| {

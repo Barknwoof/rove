@@ -12,6 +12,7 @@ mod library;
 mod operations;
 mod playback;
 mod providers;
+mod servers;
 mod session;
 mod sources;
 mod views;
@@ -30,7 +31,9 @@ pub use rove_audio::{
 };
 /// The rows that views return, and their orders.
 pub use rove_db::repo::browse::{AlbumOrder, AlbumRow, ArtistRow, TrackOrder, TrackRow};
+pub use rove_library::sync::Synced;
 pub use rove_provider::Capabilities;
+pub use servers::NewServer;
 pub use session::{Platform, Rove, SystemClock, VersionInfo};
 pub use sources::{CredentialCleanup, NewSource, SourceInfo};
 pub use views::{MAX_PAGE, PageAnswer, ViewId, ViewInfo, ViewKind, ViewPage, ViewRows};

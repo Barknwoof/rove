@@ -42,13 +42,14 @@ Started on 2027-01-02. Nothing of it can be seen in an app yet.
 | Part | State |
 |---|---|
 | `rove-subsonic`: sign-in by password or API key, extensions, reading the library, artwork, streams | Done. Passes the contract suite against a small server in the tests, and against a real Navidrome 0.66.0 each night and when the crate changes (`tools/navidrome/test.sh`) |
-| Sync into the database, adding a server in the desktop app | Next |
+| `rove-library`: sync into the database. `rove-app`: adding a server, keeping its login in the secret store | Done, tested against a provider and a small server in the tests. A run that is cut off goes on where it was. No screen uses it yet |
+| Playing from a server, adding a server in the desktop app | Next |
 | Search, favourites, ratings, playlists, lyrics, play reports, server queue | Not started |
 | Downloads, offline, pending writes, stream cache, network loss | Not started |
 
 Known gaps of `rove-subsonic`:
 - The API has no list of changes, so every read of the library is a full one. 3,000 tracks took 0.3 s on one machine.
-  Finding out cheaply that nothing changed belongs to the sync.
+  The sync does not find out cheaply that nothing changed yet.
 - A server that refuses the salted sign-in (error 41, for example with LDAP) is reported as unsupported. Rove does not
   fall back to sending the password itself.
 - Plain Subsonic servers are only tested with the server in the tests, not with a real one. API keys likewise.
@@ -99,7 +100,7 @@ The setting `history.record_plays` turns it off; no screen shows that setting ye
 - Choosing the song that is already playing from a list again counts as a skip if little of it was heard.
 - Pauses within one track add up: together half an hour of them starts a new session with the next track.
 - A file that is moved or renamed gets a new identity, so its earlier plays no longer count for it. Matching by title is
-  the job of `rove-library`, which does not exist yet.
+  the job of `rove-library`, which only syncs so far.
 
 ### Untested
 The owner said on 2026-12-29 to skip their own testing. These are **untested, not passed**: playback heard on real

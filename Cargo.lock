@@ -4705,9 +4705,12 @@ dependencies = [
  "rove-db",
  "rove-engine",
  "rove-intel",
+ "rove-library",
  "rove-local",
+ "rove-net",
  "rove-platform",
  "rove-provider",
+ "rove-subsonic",
  "rove-testkit",
  "rove-types",
  "serde_json",
@@ -4787,6 +4790,17 @@ name = "rove-intel"
 version = "0.1.0"
 dependencies = [
  "rove-db",
+ "rove-types",
+ "tempfile",
+]
+
+[[package]]
+name = "rove-library"
+version = "0.1.0"
+dependencies = [
+ "rove-db",
+ "rove-provider",
+ "rove-testkit",
  "rove-types",
  "tempfile",
 ]
