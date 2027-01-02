@@ -389,6 +389,30 @@ impl Core {
         self.rove.add_to_playlist(id, vec![track])
     }
 
+    pub fn take_from_playlist(
+        &self,
+        id: i64,
+        row: u32,
+        track: ItemKey,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove.take_from_playlist(id, row, track)
+    }
+
+    pub fn rename_playlist(
+        &self,
+        id: i64,
+        name: String,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove.rename_playlist(id, name)
+    }
+
+    pub fn delete_playlist(
+        &self,
+        id: i64,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove.delete_playlist(id)
+    }
+
     pub fn lyrics(
         &self,
         track: ItemKey,

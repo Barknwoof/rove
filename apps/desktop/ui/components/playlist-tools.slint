@@ -1,0 +1,78 @@
+import { Tokens } from "../tokens.slint";
+import { Catalogue, ChangeState } from "../catalogue.slint";
+import { ActionButton } from "action-button.slint";
+import { BodyText, CaptionText } from "text.slint";
+import { TextField } from "text-field.slint";
+
+enum Asking { nothing, name, delete }
+
+// Renaming and deleting the open playlist. Both ask in place.
+export component PlaylistTools inherits VerticalLayout {
+    private property <Asking> asking;
+    private property <bool> ready: Catalogue.change != ChangeState.telling;
+    // The name as it is now, also after it was changed.
+    private property <string> title: Catalogue.inside-title;
+    changed title => { root.asking = Asking.nothing; }
+
+    spacing: Tokens.spacing-sm;
+    alignment: start;
+
+    if root.asking == Asking.nothing: HorizontalLayout {
+        alignment: start;
+        spacing: Tokens.spacing-sm;
+        ActionButton {
+            label: @tr("Rename");
+            activated => { root.asking = Asking.name; }
+        }
+        ActionButton {
+            label: @tr("Delete");
+            activated => { root.asking = Asking.delete; }
+        }
+    }
+    if root.asking == Asking.name: VerticalLayout {
+        spacing: Tokens.spacing-sm;
+        name := TextField {
+            label: @tr("New name");
+            enabled: root.ready;
+            init => {
+                self.text = Catalogue.inside-title;
+                self.focus();
+            }
+            accepted => { Catalogue.rename(self.text); }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: Tokens.spacing-sm;
+            ActionButton {
+                label: @tr("Save name");
+                activated => { Catalogue.rename(name.text); }
+            }
+            ActionButton {
+                label: @tr("Keep the old name");
+                activated => { root.asking = Asking.nothing; }
+            }
+        }
+    }
+    if root.asking == Asking.delete: VerticalLayout {
+        spacing: Tokens.spacing-sm;
+        BodyText { text: @tr("Delete {0}? It goes from the server too, for every app that uses it, and cannot be brought back. The songs stay.", Catalogue.inside-title); }
+        HorizontalLayout {
+            alignment: start;
+            spacing: Tokens.spacing-sm;
+            ActionButton {
+                label: @tr("Delete playlist");
+                activated => { Catalogue.delete-playlist(); }
+            }
+            ActionButton {
+                label: @tr("Keep it");
+                activated => { root.asking = Asking.nothing; }
+            }
+        }
+    }
+    if Catalogue.change != ChangeState.none: CaptionText {
+        wrap: word-wrap;
+        color: Catalogue.change == ChangeState.failed ? Tokens.text-error : Tokens.text-secondary;
+        text: Catalogue.change == ChangeState.failed ? @tr("The playlist was not changed. The server may be away, or not allow it.")
+            : @tr("Telling the server…");
+    }
+}

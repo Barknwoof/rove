@@ -6,6 +6,7 @@ import { ActionButton } from "../components/action-button.slint";
 import { Section, SectionInfo, Sections } from "../sections.slint";
 import { EmptyState } from "../components/empty-state.slint";
 import { Page } from "../components/page.slint";
+import { PlaylistTools } from "../components/playlist-tools.slint";
 import { RowList } from "../components/row-list.slint";
 import { ScrollThumb } from "../components/scroll-thumb.slint";
 import { CaptionText, DisplayText } from "../components/text.slint";
@@ -83,6 +84,7 @@ component ListScreen {
                     : Catalogue.inside-detail != "" ? Catalogue.inside-detail + " · " + root.counted()
                     : root.counted();
             }
+            if Catalogue.can-change: PlaylistTools { }
         }
         Rectangle {
             list := RowList {
@@ -92,6 +94,8 @@ component ListScreen {
                 has-second-line: Catalogue.shown != Rows.artists;
                 has-album: Catalogue.shown == Rows.songs;
                 can-leave: Catalogue.inside;
+                can-take-out: Catalogue.can-change;
+                take-out-chosen(row) => { Catalogue.take-out(row); }
                 left => { Catalogue.back(root.info.section); }
                 favourite-chosen(key, favourite) => { Catalogue.set-favourite(key, favourite); }
                 add-chosen(key, title) => { Picker.pick(key, title); }

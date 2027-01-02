@@ -18,6 +18,8 @@ export struct RowData {
     // Among the results of a search, which also hold songs.
     is-album: bool,
     is-playlist: bool,
+    // A playlist that this account may change.
+    editable: bool,
     // How many a playlist has.
     songs: int,
     // Empty while there is none.
@@ -31,7 +33,9 @@ component ListRow {
     in property <bool> focus-ring;
     in property <bool> has-second-line;
     in property <bool> has-album;
+    in property <bool> can-take-out;
     callback chosen();
+    callback take-out-chosen();
     callback favourite-chosen();
     callback add-chosen();
 
@@ -101,6 +105,18 @@ component ListRow {
                     text: root.data.is-album ? @tr("Album") : root.data.album;
                     color: Tokens.text-secondary;
                 }
+                // For the mouse. The keyboard has the Delete key.
+                if root.can-take-out: out := TouchArea {
+                    enabled: root.data.loaded;
+                    width: Tokens.icon-md;
+                    clicked => { root.take-out-chosen(); }
+                    if root.data.loaded && (touch.has-hover || out.has-hover): Image {
+                        width: Tokens.icon-sm;
+                        height: Tokens.icon-sm;
+                        source: @image-url("../../../../design/icons/remove.svg");
+                        colorize: out.has-hover ? Tokens.text-error : Tokens.text-secondary;
+                    }
+                }
                 // For the mouse. The keyboard has the P key.
                 if root.has-album: add := TouchArea {
                     enabled: root.data.key != "";
@@ -147,6 +163,9 @@ component RowListBase inherits ListView {
     in property <bool> has-second-line;
     in property <bool> has-album;
     in property <bool> can-leave;
+    // The rows can be taken out of what is shown.
+    in property <bool> can-take-out;
+    callback take-out-chosen(row: int);
     // -1 until the user enters the list. A screen reader would read out a row that is selected from the start.
     out property <int> current: -1;
     in property <bool> focus-ring;
@@ -202,6 +221,7 @@ component RowListBase inherits ListView {
         focus-ring: root.focus-ring && index == root.current;
         has-second-line: root.has-second-line;
         has-album: root.has-album;
+        can-take-out: root.can-take-out;
 
         accessible-role: list-item;
         accessible-label: !data.loaded ? @tr("Loading")
@@ -223,6 +243,7 @@ component RowListBase inherits ListView {
 
         favourite-chosen => { root.favourite-chosen(data.key, !data.favourite); }
         add-chosen => { root.add-chosen(data.key, data.title); }
+        take-out-chosen => { root.take-out-chosen(index); }
         chosen => {
             root.current = index;
             root.clicked();
@@ -267,6 +288,8 @@ export component RowList inherits RowListBase {
                 root.go-to(root.rows.length - 1);
             } else if (event.text == Key.Return && root.current >= 0) {
                 root.activated();
+            } else if ((event.text == Key.Delete || event.text == Key.Backspace) && root.can-take-out && root.current >= 0) {
+                root.take-out-chosen(root.current);
             } else if (event.text == Key.Escape && root.can-leave) {
                 root.left();
             } else if ((event.text == "f" || event.text == "F") && !event.modifiers.control && !event.modifiers.alt

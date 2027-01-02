@@ -4,6 +4,9 @@ import { Section } from "sections.slint";
 // What the rows of a list are.
 export enum Rows { songs, albums, artists, playlists }
 
+// How far the last change to the open playlist is.
+export enum ChangeState { none, telling, failed }
+
 // What the library holds. The program fills it (src/screens/library.rs).
 export global Catalogue {
     // The program knows whether there is music.
@@ -22,6 +25,9 @@ export global Catalogue {
     in property <string> inside-detail;
     // The title of what the last one was opened from. Empty for the section.
     in property <string> outside-title;
+    // It is a playlist that this account may change.
+    in property <bool> can-change;
+    in property <ChangeState> change;
     // Where a list begins after opening something or going back. -1 is the top.
     in property <int> start-row: -1;
     // The last read of the list failed.
@@ -35,6 +41,10 @@ export global Catalogue {
     callback back(section: Section);
     // Plays what is shown inside an album or a playlist, from this row.
     callback play-inside(row: int);
+    // Changes to the open playlist. The server is told first.
+    callback take-out(row: int);
+    callback rename(name: string);
+    callback delete-playlist();
     // The library changed behind the screen.
     callback changed();
     // The track with this `key` is to be a favourite, or not.
