@@ -13,10 +13,10 @@ use std::thread;
 use std::time::Duration;
 
 use rove_app::{
-    DeviceInfo, Event, EventListener, FolderScan, FolderWatch, NewServer, NowPlaying, OpId,
-    OutputBackend, PageAnswer, Platform, PlayFrom, PlayProblem, Playback, PlaylistRow, RateChange,
-    Repeat, Rove, SearchLimits, SearchResults, SecretState, ServerInfo, Signal, Synced,
-    SystemClock, ViewId, ViewInfo, ViewKind, Wanted,
+    DeviceInfo, DownloadProgress, Event, EventListener, FolderScan, FolderWatch, Kept, NewServer,
+    NowPlaying, OpId, OutputBackend, PageAnswer, Platform, PlayFrom, PlayProblem, Playback,
+    PlaylistRow, RateChange, Repeat, Rove, SearchLimits, SearchResults, SecretState, ServerInfo,
+    Signal, Synced, SystemClock, ViewId, ViewInfo, ViewKind, Wanted,
 };
 use rove_output::DesktopOutput;
 use rove_platform::Paths;
@@ -411,6 +411,26 @@ impl Core {
         id: i64,
     ) -> impl Future<Output = Result<(), RoveError>> + 'static {
         self.rove.delete_playlist(id)
+    }
+
+    /// How much of it is kept as files.
+    pub fn download_progress(
+        &self,
+        kept: Kept,
+    ) -> impl Future<Output = Result<DownloadProgress, RoveError>> + 'static {
+        self.rove
+            .run_blocking(move |rove| rove.download_progress(kept))
+    }
+
+    pub fn download(&self, kept: Kept) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove.download(kept)
+    }
+
+    pub fn remove_download(
+        &self,
+        kept: Kept,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.rove.remove_download(kept)
     }
 
     pub fn lyrics(

@@ -159,7 +159,9 @@ impl Rove {
     }
 
     pub fn download_progress(&self, kept: Kept) -> Result<Progress, RoveError> {
-        Ok(self.db.read(|conn| downloads::progress(conn, kept))?)
+        Ok(self
+            .db
+            .read(|conn| downloads::progress(conn, kept, LOCAL))?)
     }
 
     /// The file of a track that was downloaded.

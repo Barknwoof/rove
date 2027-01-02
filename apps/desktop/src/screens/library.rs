@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-use rove_app::{AlbumOrder, PlayFrom, TrackOrder, ViewKind};
+use rove_app::{AlbumOrder, Kept, PlayFrom, TrackOrder, ViewKind};
 use rove_types::RoveError;
 use slint::{ComponentHandle as _, Model as _, ModelRc, SharedString};
 
@@ -12,7 +12,9 @@ use super::covers::Covers;
 use super::player;
 use super::rows::{PagedRows, track_of};
 use crate::core::Core;
-use crate::ui::{Catalogue, ChangeState, Finder, MainWindow, RowData, Rows, Section, Sections};
+use crate::ui::{
+    Catalogue, ChangeState, Downloads, Finder, MainWindow, RowData, Rows, Section, Sections,
+};
 
 pub struct Library {
     window: slint::Weak<MainWindow>,
@@ -75,6 +77,15 @@ impl What {
             Self::Album(_) => Section::Albums,
             Self::Artist(_) => Section::Artists,
             Self::Playlist(_) => Section::Playlists,
+        }
+    }
+
+    /// What is downloaded with it.
+    fn kept(self) -> Option<Kept> {
+        match self {
+            Self::Album(id) => Some(Kept::Album(id)),
+            Self::Playlist(id) => Some(Kept::Playlist(id)),
+            Self::Artist(_) => None,
         }
     }
 
@@ -206,6 +217,22 @@ impl Library {
             }
         });
         let weak = Rc::downgrade(&library);
+        catalogue.on_download(move || {
+            if let Some(library) = weak.upgrade()
+                && let Some(kept) = library.kept()
+            {
+                library.keep(library.core.download(kept));
+            }
+        });
+        let weak = Rc::downgrade(&library);
+        catalogue.on_remove_download(move || {
+            if let Some(library) = weak.upgrade()
+                && let Some(kept) = library.kept()
+            {
+                library.keep(library.core.remove_download(kept));
+            }
+        });
+        let weak = Rc::downgrade(&library);
         catalogue.on_changed(move || {
             if let Some(library) = weak.upgrade() {
                 library.changed();
@@ -226,8 +253,54 @@ impl Library {
         library
     }
 
+    /// What the buttons for downloads are about.
+    fn kept(&self) -> Option<Kept> {
+        self.inside.borrow().last()?.what.kept()
+    }
+
+    /// Waits for what was asked and shows how things are then.
+    fn keep(&self, asked: impl Future<Output = Result<(), RoveError>> + 'static) {
+        let me = self.me.clone();
+        (self.spawn)(Box::pin(async move {
+            if let Err(error) = asked.await {
+                tracing::error!(%error, "a download was not changed");
+            }
+            if let Some(me) = me.upgrade() {
+                me.show_downloads();
+            }
+        }));
+    }
+
+    fn show_downloads(&self) {
+        let Some(kept) = self.kept() else {
+            return;
+        };
+        let progress = self.core.download_progress(kept);
+        let me = self.me.clone();
+        (self.spawn)(Box::pin(async move {
+            let progress = progress.await;
+            let Some(me) = me.upgrade() else {
+                return;
+            };
+            match (progress, me.window.upgrade()) {
+                (Ok(progress), Some(window)) if me.kept() == Some(kept) => {
+                    let number = |count| i32::try_from(count).unwrap_or(i32::MAX);
+                    window.global::<Catalogue>().set_downloads(Downloads {
+                        songs: number(progress.tracks),
+                        done: number(progress.done),
+                        waiting: number(progress.waiting),
+                        failed: number(progress.failed),
+                    });
+                }
+                (Err(error), _) => tracing::error!(%error, "the downloads could not be counted"),
+                (Ok(_), _) => {}
+            }
+        }));
+    }
+
     fn changed(&self) {
         self.refresh();
+        self.show_downloads();
         if let Some(window) = self.window.upgrade() {
             player::show_favourite(&window, &self.core, self.spawn);
             window.global::<Finder>().invoke_look();
@@ -449,12 +522,14 @@ impl Library {
             catalogue.set_inside_detail(detail.unwrap_or_default());
             catalogue.set_can_change(inside.last().is_some_and(|one| one.editable));
             catalogue.set_change(ChangeState::None);
+            catalogue.set_downloads(Downloads::default());
             catalogue.set_outside_title(title(inside.iter().rev().nth(1)).unwrap_or_default());
             let rows = list.clone().map_or_else(ModelRc::default, ModelRc::from);
             catalogue.set_rows(rows);
         }
         self.inside.replace(inside);
         self.list.replace(list);
+        self.show_downloads();
     }
 
     fn report(&self, failed: bool) {

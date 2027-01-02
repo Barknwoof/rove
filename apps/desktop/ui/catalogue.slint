@@ -7,6 +7,15 @@ export enum Rows { songs, albums, artists, playlists }
 // How far the last change to the open playlist is.
 export enum ChangeState { none, telling, failed }
 
+// How much of an album or a playlist is kept as files.
+export struct Downloads {
+    // The songs that come from a server. Without any there is nothing to download.
+    songs: int,
+    done: int,
+    waiting: int,
+    failed: int,
+}
+
 // What the library holds. The program fills it (src/screens/library.rs).
 export global Catalogue {
     // The program knows whether there is music.
@@ -28,6 +37,8 @@ export global Catalogue {
     // It is a playlist that this account may change.
     in property <bool> can-change;
     in property <ChangeState> change;
+    // Of the open album or playlist.
+    in property <Downloads> downloads;
     // Where a list begins after opening something or going back. -1 is the top.
     in property <int> start-row: -1;
     // The last read of the list failed.
@@ -45,6 +56,9 @@ export global Catalogue {
     callback take-out(row: int);
     callback rename(name: string);
     callback delete-playlist();
+    // Keeps the songs of the open album or playlist as files, or deletes those files.
+    callback download();
+    callback remove-download();
     // The library changed behind the screen.
     callback changed();
     // The track with this `key` is to be a favourite, or not.

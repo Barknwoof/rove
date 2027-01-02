@@ -408,6 +408,24 @@ fn lyrics_follow_the_song_and_go_to_a_line() {
     assert!(has_label(&window, "There are no lyrics for this song."));
     click(&window, "Close lyrics");
     assert!(!lyrics.get_open());
+
+    // The Escape key closes it with and without lines, also after the lines went away.
+    click(&window, "Lyrics");
+    press(&window, Key::Escape);
+    assert!(!lyrics.get_open());
+    player.invoke_previous();
+    wait_for("Song 0");
+    click(&window, "Lyrics");
+    (0..3).for_each(|_| tick());
+    assert_eq!(lyrics.get_state(), LyricsState::Ready);
+    press(&window, Key::Escape);
+    assert!(!lyrics.get_open());
+    click(&window, "Lyrics");
+    player.invoke_next();
+    wait_for("Song 1");
+    tick();
+    press(&window, Key::Escape);
+    assert!(!lyrics.get_open());
 }
 
 #[test]
@@ -515,4 +533,37 @@ fn a_playlist_loses_a_song_gets_a_name_and_is_deleted() {
     settle();
     assert_eq!(catalogue.get_depth(), 0);
     assert!(has_label(&window, "No playlists yet"));
+}
+
+#[test]
+fn an_album_is_downloaded_and_removed_again() {
+    let server = Server::start(&["joined/first.flac", "joined/second.flac"]);
+    let window = open();
+    add(&window, &server.url);
+    let catalogue = window.global::<Catalogue>();
+    catalogue.invoke_changed();
+    window.global::<Sections>().set_current(Section::Albums);
+    settle();
+    settle();
+    assert!(!has_label(&window, "Download"));
+    catalogue.invoke_open(0);
+    settle();
+    settle();
+    click(&window, "Download");
+    let start = Instant::now();
+    while catalogue.get_downloads().done < 2 {
+        assert!(start.elapsed() < Duration::from_secs(20), "no download");
+        catalogue.invoke_changed();
+        settle();
+    }
+    settle();
+    assert!(has_label(&window, "Downloaded. Plays without the server."));
+    assert!(!has_label(&window, "Download"), "all of it is there");
+    let rows = catalogue.get_rows();
+    assert!(rows.iter().all(|row| row.downloaded));
+
+    click(&window, "Remove download");
+    settle();
+    assert_eq!(catalogue.get_downloads().done, 0);
+    assert!(has_label(&window, "Download"));
 }

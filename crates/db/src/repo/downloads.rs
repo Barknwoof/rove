@@ -32,7 +32,7 @@ impl Kept {
 /// How far the files of a wish are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Progress {
-    /// The tracks there are, each counted once.
+    /// Those that come from a server, each counted once.
     pub tracks: u32,
     pub done: u32,
     pub waiting: u32,
@@ -95,15 +95,17 @@ pub fn unwant(tx: &WriteTx<'_>, kept: Kept) -> Result<Vec<(SourceId, i64)>, DbEr
     Ok(gone)
 }
 
-pub fn progress(conn: &Connection, kept: Kept) -> Result<Progress, DbError> {
+/// Leaves out what comes from sources of the kind `local`.
+pub fn progress(conn: &Connection, kept: Kept, local: &str) -> Result<Progress, DbError> {
     let (filter, id) = kept.filter();
     let mut query = conn.prepare_cached(&format!(
         "SELECT count(*), coalesce(sum(d.state = 'done'), 0), coalesce(sum(d.state = 'queued'), 0),
            coalesce(sum(d.state = 'failed'), 0)
-         FROM track t LEFT JOIN download d ON d.source_id = t.source_id AND d.remote_id = t.remote_id
-         WHERE {filter}"
+         FROM track t JOIN source s ON s.id = t.source_id
+         LEFT JOIN download d ON d.source_id = t.source_id AND d.remote_id = t.remote_id
+         WHERE s.kind <> ?2 AND {filter}"
     ))?;
-    Ok(query.query_row([id], |row| {
+    Ok(query.query_row(params![id, local], |row| {
         Ok(Progress {
             tracks: row.get(0)?,
             done: row.get(1)?,

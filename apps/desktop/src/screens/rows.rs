@@ -224,6 +224,7 @@ pub(super) fn track(row: TrackRow) -> Row {
         album: row.album_title.unwrap_or_default().into(),
         trailing: duration(row.duration_ms).into(),
         favourite: row.starred_ms.is_some(),
+        downloaded: row.downloaded,
         cover: Image::default(),
         ..RowData::default()
     };

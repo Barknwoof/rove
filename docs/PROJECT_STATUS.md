@@ -56,7 +56,8 @@ Started on 2027-01-02. To try it: `cargo run --release -p rove-desktop`, then Se
 | Opening an album or an artist in the desktop app | Done, tested, also with a real Navidrome |
 | Lyrics from a server: they follow the song, and a click on a line goes there | Done, tested, also with a real Navidrome. They are not kept for offline, and only servers with the `songLyrics` extension are asked. Lyrics in local files and from LRCLIB are not shown yet |
 | Server queue | Not started |
-| Downloads, offline, stream cache | Started. The core keeps songs, albums and playlists of a server as files (the originals, one at a time), goes on after a break, and plays them without the server. No buttons for it yet. Stream cache and playlist edits made offline: not started |
+| Downloads: an album or a playlist of a server is kept as files (the originals) and plays without the server. A break is made up for later | Done, tested, also with a real Navidrome. Single songs have no button yet, and songs added to a playlist later are not fetched by themselves |
+| Stream cache, playlist edits made offline | Not started |
 
 Known gaps of `rove-subsonic`:
 - The API has no list of changes, so every read of the library is a full one. 3,000 tracks took 0.3 s on one machine.
