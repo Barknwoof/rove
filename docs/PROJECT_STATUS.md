@@ -50,6 +50,7 @@ Started on 2026-12-29. Screen reader checks do not hold it up (owner's decision)
 | Queue and place in the track kept between runs, paused on return | Done, tested against a virtual device |
 | Desktop: add a folder, play from Songs or Albums, playback bar with seek and volume | Done, tested against a virtual device; seen once in a Linux window on a virtual display. The folder dialog itself has not been opened |
 | Choosing the sound device; signal path under the playback bar | Done, tested against a virtual device. Shared mode only. Switching between real devices is **untested** |
+| Repeat and shuffle buttons, kept between runs | Done, tested against a virtual device |
 | *Keep stream* or *Match track* when the sample rate changes, in the settings | Done, tested against a virtual device. A rate the device says it does not take is still resampled, without a gap. The end of a track is now played out before the device is closed. The length of the gap on real devices is **untested** |
 | Watching music folders for changes (desktop) | Done, tested on Linux. The whole folder is read again after a change. macOS and Windows are left to CI |
 | Listening history: each track heard is stored as a play when it ends | Done, tested against a virtual device. Nothing shows the history yet (Phase 5). The gaps are below |

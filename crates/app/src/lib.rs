@@ -26,7 +26,7 @@ pub use playback::{NowPlaying, PlayFrom, PlayProblem, Playback, Signal};
 pub use providers::ProviderRegistry;
 pub use rove_audio::{
     Change, DeviceInfo, Evidence, Granted, OutputBackend, OutputError, OutputStream, PcmFormat,
-    PcmMut, RateChange, Render, SampleKind, SignalPath, Verdict,
+    PcmMut, RateChange, Render, Repeat, SampleKind, SignalPath, Verdict,
 };
 /// The rows that views return, and their orders.
 pub use rove_db::repo::browse::{AlbumOrder, AlbumRow, ArtistRow, TrackOrder, TrackRow};

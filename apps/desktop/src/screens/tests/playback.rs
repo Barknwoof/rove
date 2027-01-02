@@ -2,10 +2,10 @@
 
 use std::time::Instant;
 
-use rove_app::{PcmMut, RateChange};
+use rove_app::{PcmMut, RateChange, Repeat};
 
 use super::*;
-use crate::ui::{Catalogue, FolderState, Player, SignalVerdict};
+use crate::ui::{Catalogue, FolderState, Player, RepeatMode, SignalVerdict};
 
 /// Pulls from the device until the bar says `title`.
 fn hear(window: &Running, title: &str) {
@@ -154,4 +154,37 @@ fn match_track_can_be_chosen_in_the_settings_and_is_kept() {
     settle();
     press_button(&window, "Keep stream");
     assert_eq!(window.core().rate_change(), RateChange::KeepStream);
+}
+
+#[test]
+fn repeat_and_shuffle_are_buttons_and_are_kept() {
+    let music = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/local/tests/music");
+    PICKED.set(Some(music));
+    let folder = Rc::new(tempfile::tempdir().unwrap());
+    let window = open_in(&folder);
+    window.global::<Sections>().set_current(Section::Songs);
+    settle();
+    press_button(&window, "Add a music folder");
+    window.global::<Catalogue>().invoke_changed();
+    settle();
+    with_role(&window, AccessibleRole::ListItem)[15].invoke_accessible_default_action();
+    settle();
+    hear(&window, "First Light");
+
+    press_button(&window, "Repeat");
+    assert_eq!(window.core().repeat(), Repeat::All);
+    press_button(&window, "Repeat all");
+    assert_eq!(window.core().repeat(), Repeat::One);
+    press_button(&window, "Repeat one");
+    assert_eq!(window.core().repeat(), Repeat::Off);
+    press_button(&window, "Repeat");
+    press_button(&window, "Shuffle");
+    assert!(window.core().shuffled());
+    drop(window);
+
+    let window = open_in(&folder);
+    let player = window.global::<Player>();
+    assert_eq!(player.get_repeat(), RepeatMode::All);
+    assert!(player.get_shuffled());
+    assert_eq!(window.core().repeat(), Repeat::All);
 }

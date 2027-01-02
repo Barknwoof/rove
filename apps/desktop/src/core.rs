@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use rove_app::{
     DeviceInfo, Event, EventListener, FolderScan, FolderWatch, NowPlaying, OutputBackend,
-    PageAnswer, Platform, PlayFrom, PlayProblem, Playback, RateChange, Rove, SecretState, Signal,
-    SystemClock, ViewId, ViewInfo, ViewKind,
+    PageAnswer, Platform, PlayFrom, PlayProblem, Playback, RateChange, Repeat, Rove, SecretState,
+    Signal, SystemClock, ViewId, ViewInfo, ViewKind,
 };
 use rove_output::DesktopOutput;
 use rove_platform::Paths;
@@ -319,6 +319,37 @@ impl Core {
         let playback = Arc::clone(&self.playback);
         self.rove
             .run_blocking(move |_| playback.store_rate_change())
+    }
+
+    pub fn repeat(&self) -> Repeat {
+        self.playback.repeat()
+    }
+
+    /// Takes effect at once. The future stores it.
+    pub fn set_repeat(
+        &self,
+        repeat: Repeat,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.playback.set_repeat(repeat);
+        self.store_order()
+    }
+
+    pub fn shuffled(&self) -> bool {
+        self.playback.shuffled()
+    }
+
+    /// Takes effect at once. The future stores it.
+    pub fn set_shuffled(
+        &self,
+        shuffled: bool,
+    ) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        self.playback.set_shuffled(shuffled);
+        self.store_order()
+    }
+
+    fn store_order(&self) -> impl Future<Output = Result<(), RoveError>> + 'static {
+        let playback = Arc::clone(&self.playback);
+        self.rove.run_blocking(move |_| playback.store_order())
     }
 
     pub fn volume(&self) -> f32 {

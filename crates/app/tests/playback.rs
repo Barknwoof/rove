@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use common::Bench;
 use rove_app::{
     AlbumOrder, Change, FolderScan, Granted, OutputBackend, OutputError, OutputStream, PcmFormat,
-    PcmMut, PlayFrom, Playback, RateChange, Render, Rove, SampleKind, TrackOrder, Verdict,
+    PcmMut, PlayFrom, Playback, RateChange, Render, Repeat, Rove, SampleKind, TrackOrder, Verdict,
     ViewKind,
 };
 
@@ -284,6 +284,42 @@ fn the_signal_path_the_device_and_the_volume_are_known_and_kept() {
     assert_eq!(playback.output_device().unwrap().as_deref(), Some("other"));
     assert_eq!(playback.rate_change(), RateChange::MatchTrack);
     assert!((playback.volume() - 0.5).abs() < f32::EPSILON);
+    drop(playback);
+    rove.close().unwrap();
+}
+
+#[test]
+fn repeat_goes_round_and_the_order_is_kept() {
+    let bench = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    let music = copy_of_the_music(folder.path());
+    let rove = bench.open();
+    rove.add_music_folder(&music).unwrap();
+    let speaker = Speaker::default();
+    let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
+    assert_eq!(playback.repeat(), Repeat::Off);
+    assert!(!playback.shuffled());
+
+    let order = TrackOrder::Title;
+    playback.set_repeat(Repeat::All);
+    playback.play(PlayFrom::Songs { order, row: 2 }).unwrap();
+    hear(&playback, &speaker, "untagged");
+    // Round to the first track, which only repeat makes possible.
+    hear(&playback, &speaker, "First Light");
+
+    playback.set_shuffled(true);
+    playback.store_order().unwrap();
+    drop(playback);
+    let playback = Playback::new(Arc::clone(&rove), Box::new(speaker.clone())).unwrap();
+    assert_eq!(playback.repeat(), Repeat::All);
+    assert!(playback.shuffled());
+    playback.set_shuffled(false);
+    playback.set_repeat(Repeat::Off);
+    playback.store_order().unwrap();
+    drop(playback);
+    let playback = Playback::new(Arc::clone(&rove), Box::new(speaker)).unwrap();
+    assert_eq!(playback.repeat(), Repeat::Off);
+    assert!(!playback.shuffled());
     drop(playback);
     rove.close().unwrap();
 }

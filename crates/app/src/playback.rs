@@ -11,7 +11,8 @@ use std::thread::JoinHandle;
 use std::time::UNIX_EPOCH;
 
 use rove_audio::{
-    Change, Evidence, MediaSource, OutputBackend, OutputError, RateChange, SampleKind, SignalPath,
+    Change, Evidence, MediaSource, OutputBackend, OutputError, RateChange, Repeat, SampleKind,
+    SignalPath,
 };
 use rove_db::repo::browse::{self, AlbumOrder, Page, TrackOrder, TrackRow};
 use rove_db::repo::queue::{self, Place, QueueEntry};
@@ -52,6 +53,20 @@ const DEVICE: &str = "output.device";
 const RATE_CHANGE: &str = "output.rate_change";
 const KEEP_STREAM: &str = "keep_stream";
 const MATCH_TRACK: &str = "match_track";
+/// The key of what happens after the last track. Nothing is stored until the user chooses.
+const REPEAT: &str = "queue.repeat";
+const REPEAT_OFF: &str = "off";
+const REPEAT_ALL: &str = "all";
+const REPEAT_ONE: &str = "one";
+/// The key of the seed of the shuffle in force. Empty when there is none.
+const SHUFFLE: &str = "queue.shuffle";
+
+/// In what order the queue is played.
+#[derive(Clone, Copy, Debug, Default)]
+struct PlayOrder {
+    repeat: Repeat,
+    shuffle: Option<u64>,
+}
 
 /// What is playing, from the file to the device.
 #[derive(Clone, Debug, PartialEq)]
@@ -116,6 +131,7 @@ pub struct Playback {
     /// Linear amplitude, as last asked for. Stored with the place, not at each step of a slider.
     volume: Mutex<f32>,
     rate_change: Arc<Mutex<RateChange>>,
+    order: Arc<Mutex<PlayOrder>>,
     /// Stores what was heard. `None` after closing.
     history: Mutex<Option<JoinHandle<()>>>,
 }
@@ -183,6 +199,7 @@ impl Playback {
             state,
             saved: Mutex::default(),
             rate_change: Arc::default(),
+            order: Arc::default(),
             history: Mutex::new(Some(history)),
         };
         if let Some(device) = playback.output_device()? {
@@ -196,6 +213,7 @@ impl Playback {
         if stored.as_deref() == Some(MATCH_TRACK) {
             playback.set_rate_change(RateChange::MatchTrack);
         }
+        playback.restore_order()?;
         Ok(playback)
     }
 
@@ -236,6 +254,65 @@ impl Playback {
             };
             settings::set(tx, RATE_CHANGE, value)
         })?;
+        Ok(())
+    }
+
+    pub fn repeat(&self) -> Repeat {
+        lock(&self.order).repeat
+    }
+
+    /// Does not block; [`store_order`](Self::store_order) keeps it for the next run.
+    pub fn set_repeat(&self, repeat: Repeat) {
+        lock(&self.order).repeat = repeat;
+        self.send(Command::SetRepeat(repeat));
+    }
+
+    pub fn shuffled(&self) -> bool {
+        lock(&self.order).shuffle.is_some()
+    }
+
+    /// Plays what follows the current track in a new random order, or in the order of the list again. It also holds
+    /// for the next queue. Does not block; [`store_order`](Self::store_order) keeps it for the next run.
+    pub fn set_shuffled(&self, shuffled: bool) {
+        let seed = shuffled.then(|| self.rove.now_ms().unsigned_abs());
+        lock(&self.order).shuffle = seed;
+        self.send(Command::SetShuffle(seed));
+    }
+
+    pub fn store_order(&self) -> Result<(), RoveError> {
+        let chosen = Arc::clone(&self.order);
+        // Read when it is written, as in `store_rate_change`.
+        self.rove.db.write(move |tx| {
+            let order = *lock(&chosen);
+            let repeat = match order.repeat {
+                Repeat::Off => REPEAT_OFF,
+                Repeat::All => REPEAT_ALL,
+                Repeat::One => REPEAT_ONE,
+            };
+            settings::set(tx, REPEAT, repeat)?;
+            let seed = order.shuffle.map(|seed| seed.to_string());
+            settings::set(tx, SHUFFLE, &seed.unwrap_or_default())
+        })?;
+        Ok(())
+    }
+
+    /// The order of the last run. Before any queue, so that the queue that comes back is in it.
+    fn restore_order(&self) -> Result<(), RoveError> {
+        let (repeat, shuffle) = self
+            .rove
+            .db
+            .read(|conn| Ok((settings::get(conn, REPEAT)?, settings::get(conn, SHUFFLE)?)))?;
+        let order = PlayOrder {
+            repeat: match repeat.as_deref() {
+                Some(REPEAT_ALL) => Repeat::All,
+                Some(REPEAT_ONE) => Repeat::One,
+                _ => Repeat::Off,
+            },
+            shuffle: shuffle.and_then(|seed| seed.parse().ok()),
+        };
+        *lock(&self.order) = order;
+        self.send(Command::SetRepeat(order.repeat));
+        self.send(Command::SetShuffle(order.shuffle));
         Ok(())
     }
 

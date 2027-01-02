@@ -47,6 +47,6 @@ export component MainWindow inherits Window {
                 if Sections.current == Section.about: AboutScreen { width: 100%; height: 100%; }
             }
         }
-        PlayerBar { }
+        PlayerBar { narrow: root.width < 900px; }
     }
 }
