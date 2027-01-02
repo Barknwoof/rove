@@ -84,8 +84,14 @@ impl Tags {
             StandardTag::Genre(value) => self.genres.extend(text(value)),
             StandardTag::TrackNumber(value) => self.number = u32::try_from(*value).ok(),
             StandardTag::DiscNumber(value) => self.disc = u32::try_from(*value).ok(),
-            StandardTag::RecordingDate(value) | StandardTag::ReleaseDate(value) => {
+            StandardTag::RecordingDate(value)
+            | StandardTag::ReleaseDate(value)
+            | StandardTag::ReleaseTime(value) => {
                 self.year = self.year.or_else(|| year(value));
+            }
+            // Older MP3 files have only the year.
+            StandardTag::RecordingYear(value) | StandardTag::ReleaseYear(value) => {
+                self.year = self.year.or((*value > 0).then_some((*value).into()));
             }
             _ => {}
         }
@@ -169,7 +175,25 @@ pub(crate) fn read(path: &Path) -> Option<Tags> {
 
 #[cfg(test)]
 mod tests {
-    use super::{alac_depth, year};
+    use symphonia::core::meta::StandardTag;
+
+    use super::{Tags, alac_depth, year};
+
+    #[test]
+    fn a_year_can_come_as_a_number_or_with_a_time() {
+        for tag in [
+            StandardTag::RecordingYear(1999),
+            StandardTag::ReleaseYear(1999),
+            StandardTag::ReleaseTime("1999-04-01T12:00".to_owned().into()),
+        ] {
+            let mut tags = Tags::default();
+            tags.take(&tag);
+            assert_eq!(tags.year, Some(1999), "{tag:?}");
+        }
+        let mut tags = Tags::default();
+        tags.take(&StandardTag::RecordingYear(0));
+        assert_eq!(tags.year, None);
+    }
 
     #[test]
     fn a_year_is_the_start_of_a_date() {
