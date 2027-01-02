@@ -1,0 +1,83 @@
+import { Tokens } from "../tokens.slint";
+import { Picker, PickerState } from "../picker.slint";
+import { ActionButton } from "../components/action-button.slint";
+import { RowList } from "../components/row-list.slint";
+import { ScrollThumb } from "../components/scroll-thumb.slint";
+import { TextField } from "../components/text-field.slint";
+import { CaptionText, DisplayText } from "../components/text.slint";
+
+export component PickerScreen inherits FocusScope {
+    private property <bool> ready: Picker.state == PickerState.choosing || Picker.state == PickerState.failed;
+
+    accessible-role: main;
+    accessible-label: @tr("Add to playlist");
+    init => { field.focus(); }
+
+    // What the field and the list do not use themselves comes here.
+    key-pressed(event) => {
+        if (event.text == Key.Escape) {
+            Picker.open = false;
+            return accept;
+        }
+        return reject;
+    }
+
+    VerticalLayout {
+        VerticalLayout {
+            padding: Tokens.spacing-page;
+            padding-bottom: Tokens.spacing-xl;
+            spacing: Tokens.spacing-lg;
+            VerticalLayout {
+                spacing: Tokens.spacing-sm;
+                HorizontalLayout {
+                    alignment: start;
+                    ActionButton {
+                        label: @tr("Cancel");
+                        activated => { Picker.open = false; }
+                    }
+                }
+                DisplayText { text: @tr("Add to playlist"); }
+                CaptionText { text: Picker.song; overflow: elide; }
+            }
+            field := TextField {
+                label: @tr("Find a playlist, or name a new one");
+                enabled: root.ready || Picker.state == PickerState.loading;
+                text <=> Picker.text;
+                edited => { Picker.look(); }
+            }
+            if root.ready && Picker.text != "": HorizontalLayout {
+                alignment: start;
+                ActionButton {
+                    label: @tr("Make a new playlist");
+                    activated => { Picker.make(); }
+                }
+            }
+            CaptionText {
+                color: Picker.state == PickerState.failed ? Tokens.text-error : Tokens.text-secondary;
+                wrap: word-wrap;
+                text: Picker.state == PickerState.loading ? @tr("Reading your playlists…")
+                    : Picker.state == PickerState.adding ? @tr("Adding…")
+                    : Picker.state == PickerState.failed ? @tr("That did not work. The server may be away, or not allow it.")
+                    : Picker.state == PickerState.impossible ? @tr("Songs from a folder cannot be in a playlist yet.")
+                    : Picker.text != "" && Picker.rows.length == 0 ? @tr("You have no playlist with that name.")
+                    : @tr("{n} playlist you can change" | "{n} playlists you can change" % Picker.rows.length);
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            list := RowList {
+                label: @tr("Playlists");
+                visible: root.ready;
+                rows: Picker.rows;
+                has-second-line: true;
+                activated => { Picker.choose(self.current); }
+            }
+            ScrollThumb {
+                x: parent.width - self.width;
+                value <=> list.content-y;
+                content-height: list.content-height;
+                page-height: list.visible-height;
+            }
+        }
+    }
+}

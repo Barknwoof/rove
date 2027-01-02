@@ -317,6 +317,56 @@ fn answer(state: &State, mut stream: &TcpStream) -> std::io::Result<()> {
             answer["entry"] = playlist.songs.iter().map(|at| song(*at)).collect();
             json!({"playlist": answer})
         }
+        "createPlaylist" | "updatePlaylist" | "deletePlaylist" => {
+            let mut playlists = state.playlists.lock().unwrap();
+            let id = if endpoint == "updatePlaylist" {
+                "playlistId"
+            } else {
+                "id"
+            };
+            let at = value(id)
+                .strip_prefix("pl")
+                .map(|at| at.parse::<usize>().unwrap());
+            let all = |name: &str| {
+                let pairs = query.split('&').chain(form.split('&'));
+                let pairs = pairs.filter_map(|pair| pair.split_once('='));
+                let values = pairs.filter(|(known, _)| *known == name);
+                values
+                    .map(|(_, value)| value.trim_start_matches("so").parse().unwrap())
+                    .collect::<Vec<usize>>()
+            };
+            let name = value("name").replace(['+'], " ").replace("%20", " ");
+            match at {
+                None => {
+                    let playlist = Playlist {
+                        name,
+                        songs: all("songId"),
+                        changed: 0,
+                    };
+                    let header = playlist.header(playlists.len());
+                    playlists.push(playlist);
+                    json!({"playlist": header})
+                }
+                // The names are places, so only the last one can go without renaming others.
+                Some(at) if endpoint == "deletePlaylist" && at + 1 == playlists.len() => {
+                    playlists.pop();
+                    json!({})
+                }
+                Some(at) if endpoint == "updatePlaylist" && at < playlists.len() => {
+                    let playlist = &mut playlists[at];
+                    for place in all("songIndexToRemove") {
+                        playlist.songs.remove(place);
+                    }
+                    playlist.songs.extend(all("songIdToAdd"));
+                    if !name.is_empty() {
+                        playlist.name = name;
+                    }
+                    playlist.changed += 1;
+                    json!({})
+                }
+                Some(_) => json!({"error": {"code": 70, "message": "not here"}}),
+            }
+        }
         "search3" => {
             let all: Vec<Value> = (0..songs.len()).map(song).collect();
             let part = |count: &str, offset: &str, all: Vec<Value>| {

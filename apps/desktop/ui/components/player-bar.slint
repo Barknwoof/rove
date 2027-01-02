@@ -1,6 +1,7 @@
 import { Tokens } from "../tokens.slint";
 import { Catalogue } from "../catalogue.slint";
 import { Lyrics } from "../lyrics.slint";
+import { Picker } from "../picker.slint";
 import { FolderState, Player, PlayTrouble, RepeatMode, SignalVerdict } from "../player.slint";
 import { ActionButton } from "action-button.slint";
 import { Cover } from "cover.slint";
@@ -98,6 +99,7 @@ export component PlayerBar inherits VerticalLayout {
     // Too narrow for everything in one row, so moving in the track gets its own.
     in property <bool> narrow;
 
+    if Picker.added-to != "": Notice { text: @tr("Added to {0}.", Picker.added-to); }
     if Player.folder == FolderState.reading: Notice { text: @tr("Reading your folder…"); }
     if Player.folder == FolderState.failed: Notice { error: true; text: @tr("That folder could not be read."); }
     if Player.folder == FolderState.idle && Player.unreadable > 0: Notice {

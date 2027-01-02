@@ -50,7 +50,7 @@ Started on 2027-01-02. To try it: `cargo run --release -p rove-desktop`, then Se
 | Desktop: Search finds albums and songs while typing, also those of a server that is away | Done, tested. It looks in the local copy, not on the server |
 | Covers from a server, in the lists and the player bar. Up to 256 MB stay in the cache folder, for 30 days at most | Done, tested. Covers inside local files are not shown yet |
 | Playlists from a server: shown and played in the desktop app, and read again only when they changed | Done, tested, also with a real Navidrome |
-| Changing playlists | The server part is done and tested with a real Navidrome. The app does not use it yet |
+| Changing playlists. The server is told first, so it has to be reachable | The core makes, renames and deletes playlists, adds songs and takes them out. Tested. In the desktop app a song can be added to a playlist or to a new one, with the plus beside it or the P key. The rest has no button yet |
 | Play counts on a server: half a song or four minutes count, a play waits while the server is away, and it can be turned off | Done, tested, also with a real Navidrome |
 | Showing "now playing" on a server | The server part is done. The app does not use it yet |
 | Opening an album or an artist in the desktop app | Done, tested, also with a real Navidrome |

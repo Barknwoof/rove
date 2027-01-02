@@ -6,6 +6,7 @@
 
 mod artwork;
 mod credentials;
+mod editing;
 mod events;
 mod folders;
 mod gate;

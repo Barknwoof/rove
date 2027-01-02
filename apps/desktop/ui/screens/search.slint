@@ -1,5 +1,6 @@
 import { Tokens } from "../tokens.slint";
 import { Catalogue } from "../catalogue.slint";
+import { Picker } from "../picker.slint";
 import { Player } from "../player.slint";
 import { Finder } from "../search.slint";
 import { RowList } from "../components/row-list.slint";
@@ -41,6 +42,7 @@ export component SearchScreen {
                 has-album: true;
                 activated => { Finder.play(self.current); }
                 favourite-chosen(key, favourite) => { Catalogue.set-favourite(key, favourite); }
+                add-chosen(key, title) => { Picker.pick(key, title); }
             }
             ScrollThumb {
                 x: parent.width - self.width;

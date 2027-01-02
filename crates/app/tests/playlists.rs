@@ -14,6 +14,7 @@ use common::{Bench, wait};
 use rove_app::{
     PageAnswer, PlayFrom, Playback, PlaylistRow, Rove, TrackRow, ViewKind, ViewRows, Wanted,
 };
+use rove_types::{ItemKey, ItemKind};
 use server::Server;
 use speaker::{Speaker, hear};
 
@@ -114,4 +115,54 @@ fn a_playlist_plays_in_its_order_from_the_chosen_row() {
     hear(&playback, &speaker, "Song 0");
     drop(playback);
     rove.close().unwrap();
+}
+
+#[test]
+fn playlists_are_made_changed_and_deleted_on_the_server_first() {
+    let bench = Bench::new();
+    let server = Server::start(&FILES);
+    server.add_playlist("Night", &[2, 0, 2]);
+    let rove = bench.open();
+    let id = wait(rove.add_server(rove.new_operation(), server.login("pw"))).unwrap();
+    wait(rove.sync_source(rove.new_operation(), id.clone(), Wanted::News)).unwrap();
+    let song = |at: usize| ItemKey::new(id.clone(), ItemKind::Track, format!("so{at}"));
+    let night = rove.playlists_for(&id).unwrap().unwrap()[0].id;
+    let now = || {
+        let all = playlists(&rove);
+        let all = all.iter().map(|row| (row.name.clone(), titles(&rove, row)));
+        all.collect::<Vec<_>>()
+    };
+
+    wait(rove.add_to_playlist(night, vec![song(1)])).unwrap();
+    assert_eq!(now()[0].1, ["Song 2", "Song 0", "Song 2", "Song 1"]);
+    wait(rove.take_from_playlist(night, 2, song(2))).unwrap();
+    assert_eq!(now()[0].1, ["Song 2", "Song 0", "Song 1"]);
+
+    // Changed elsewhere: one song is found at its new place, and of two equal ones none is guessed.
+    server.change_playlist(0, &[1, 1, 0], true);
+    wait(rove.take_from_playlist(night, 1, song(0))).unwrap();
+    assert!(wait(rove.take_from_playlist(night, 2, song(1))).is_err());
+    wait(rove.refresh_playlist(night)).unwrap();
+    assert_eq!(now()[0].1, ["Song 1", "Song 1"]);
+
+    let made = wait(rove.create_playlist(id.clone(), " New one ".into(), vec![song(0)])).unwrap();
+    wait(rove.rename_playlist(night, "Day".into())).unwrap();
+    let both = [("Day".to_owned(), 2), ("New one".to_owned(), 1)];
+    let counts: Vec<_> = now()
+        .into_iter()
+        .map(|(name, songs)| (name, songs.len()))
+        .collect();
+    assert_eq!(counts, both);
+    assert!(wait(rove.rename_playlist(night, "  ".into())).is_err());
+
+    // Nothing changes here if the server cannot be told.
+    server.take_down(true);
+    assert!(wait(rove.add_to_playlist(made, vec![song(1)])).is_err());
+    assert!(wait(rove.delete_playlist(made)).is_err());
+    assert_eq!(now().len(), 2);
+    server.take_down(false);
+    wait(rove.delete_playlist(made)).unwrap();
+    assert_eq!(now().len(), 1);
+    wait(rove.sync_source(rove.new_operation(), id, Wanted::Everything)).unwrap();
+    assert_eq!(now(), [("Day".to_owned(), vec!["Song 1".to_owned(); 2])]);
 }

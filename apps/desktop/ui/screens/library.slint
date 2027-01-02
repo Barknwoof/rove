@@ -1,5 +1,6 @@
 import { Tokens } from "../tokens.slint";
 import { Catalogue, Rows } from "../catalogue.slint";
+import { Picker } from "../picker.slint";
 import { Player } from "../player.slint";
 import { ActionButton } from "../components/action-button.slint";
 import { Section, SectionInfo, Sections } from "../sections.slint";
@@ -93,6 +94,7 @@ component ListScreen {
                 can-leave: Catalogue.inside;
                 left => { Catalogue.back(root.info.section); }
                 favourite-chosen(key, favourite) => { Catalogue.set-favourite(key, favourite); }
+                add-chosen(key, title) => { Picker.pick(key, title); }
                 activated => {
                     if (Catalogue.shown != Rows.songs) {
                         Catalogue.open(self.current);

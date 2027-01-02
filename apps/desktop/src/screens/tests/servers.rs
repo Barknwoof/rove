@@ -5,8 +5,8 @@ use std::time::Instant;
 use super::subsonic::{Server, USER};
 use super::*;
 use crate::ui::{
-    Catalogue, Finder, Lyrics, LyricsState, PlayTrouble, Player, ServerState, ServerTrouble,
-    Servers,
+    Catalogue, Finder, Lyrics, LyricsState, Picker, PickerState, PlayTrouble, Player, ServerState,
+    ServerTrouble, Servers,
 };
 
 fn click(window: &MainWindow, label: &str) {
@@ -391,4 +391,62 @@ fn lyrics_follow_the_song_and_go_to_a_line() {
     assert!(has_label(&window, "There are no lyrics for this song."));
     click(&window, "Close lyrics");
     assert!(!lyrics.get_open());
+}
+
+#[test]
+fn a_song_goes_into_a_playlist_and_into_a_new_one() {
+    let server = Server::start(&["joined/first.flac", "joined/second.flac"]);
+    server.add_playlist("Morning", &[0]);
+    server.add_playlist("Night", &[0]);
+    let window = open();
+    add(&window, &server.url);
+    let catalogue = window.global::<Catalogue>();
+    let sections = window.global::<Sections>();
+    catalogue.invoke_changed();
+    sections.set_current(Section::Songs);
+    settle();
+    let song = catalogue.get_rows().row_data(1).unwrap();
+    let picker = window.global::<Picker>();
+    let count = |row: usize| picker.get_rows().row_data(row).unwrap().songs;
+
+    picker.invoke_pick(song.key.clone(), song.title.clone());
+    settle();
+    assert!(has_label(&window, "2 playlists you can change"));
+    picker.set_text("nIg".into());
+    picker.invoke_look();
+    settle();
+    click(&window, "Night, 1 song");
+    settle();
+    assert!(!picker.get_open());
+    assert!(has_label(&window, "Added to Night."));
+
+    picker.invoke_pick(song.key.clone(), song.title.clone());
+    settle();
+    assert_eq!((count(0), count(1)), (1, 2));
+    picker.set_text("Rain".into());
+    picker.invoke_look();
+    settle();
+    click(&window, "Make a new playlist");
+    settle();
+    assert!(has_label(&window, "Added to Rain."));
+
+    // What did not work is said, and can be tried again.
+    picker.invoke_pick(song.key, song.title);
+    settle();
+    assert_eq!(picker.get_rows().row_count(), 3);
+    server.take_down(true);
+    picker.invoke_choose(0);
+    settle();
+    assert_eq!(picker.get_state(), PickerState::Failed);
+    server.take_down(false);
+    picker.invoke_choose(0);
+    settle();
+    assert!(has_label(&window, "Added to Morning."));
+
+    // A song of a folder has no playlists to go to.
+    picker.invoke_pick("folder x".into(), "X".into());
+    settle();
+    assert_eq!(picker.get_state(), PickerState::Impossible);
+    click(&window, "Cancel");
+    assert!(!picker.get_open());
 }

@@ -5,6 +5,7 @@ mod covers;
 mod library;
 mod lyrics;
 mod pages;
+mod picker;
 mod player;
 mod rows;
 mod search;
@@ -27,6 +28,7 @@ use crate::core::{Core, StartError, Startup};
 use crate::ui::{App, AppInfo, Catalogue, LoginStorage, MainWindow, Problem, Stage};
 use covers::Covers;
 use library::Library;
+use picker::PlaylistPicker;
 use search::Search;
 use servers::ServerList;
 
@@ -60,6 +62,7 @@ enum State {
         core: Rc<Core>,
         _library: Rc<Library>,
         _search: Rc<Search>,
+        _picker: Rc<PlaylistPicker>,
         _servers: Rc<ServerList>,
         _player: Timer,
     },
@@ -145,6 +148,7 @@ impl Screens {
             core: Rc::clone(&core),
             _library: library,
             _search: Search::connect(&window, &core, &covers, self.spawn),
+            _picker: PlaylistPicker::connect(&window, &core, &covers, self.spawn),
             _servers: servers,
             _player: player,
         });

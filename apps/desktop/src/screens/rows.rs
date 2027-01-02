@@ -263,7 +263,7 @@ pub(super) fn album(row: AlbumRow) -> Row {
     }
 }
 
-fn playlist(row: PlaylistRow) -> Row {
+pub(super) fn playlist(row: PlaylistRow) -> Row {
     let data = RowData {
         loaded: true,
         title: row.name.into(),
